@@ -2,7 +2,7 @@
 
 This is the working policy. It can still change before 1.0.
 
-**Version numbers.** Semantic versioning, `MAJOR.MINOR.PATCH`, written once in `include/creekdb/version.h`. creekdb stays at 0.x
+**Version numbers.** Semantic versioning, `MAJOR.MINOR.PATCH`, written once in `include/creekdb/version.h`. CreekDB stays at 0.x
 for now; there is no date for 1.0.
 
 | Change | 0.x (now) | From 1.0 |
@@ -30,7 +30,7 @@ ABI promise, because the headers expose `cudf::table` and the standard library, 
 - opens read-only as it is, with nothing changed on disk;
 - fails to open for writing, with an error that names the option;
 - is upgraded in place when opened for writing with the option: `SystemConfig::upgradeStorage`, `upgrade_storage` in C and
-  Python, `creekdb --upgrade-storage`. This cannot be undone: older versions of creekdb cannot open it afterwards, so back it up
+  Python, `creekdb --upgrade-storage`. This cannot be undone: older versions of CreekDB cannot open it afterwards, so back it up
   first if that matters.
 
 **Extensions.** A binary extension must match the library's exact version.
@@ -41,7 +41,8 @@ is not a breaking change in itself for users of the C API; it is for users of th
 **Deprecation.** From 1.0, a function goes away only in a major version, after a minor version that marks it deprecated
 in the changelog and the header.
 
-**Changelog.** `CHANGELOG.md`: what changed for users, per release, naming storage format and ABI when they change.
+**Changelog.** [`CHANGELOG.md`](../CHANGELOG.md): what changed for users, per release, naming storage format and ABI when they
+change.
 
 ## How this is checked
 
@@ -49,9 +50,9 @@ in the changelog and the header.
   version from the header. `find_package(creekdb 0.1)` accepts the same minor version before 1.0, the same major after. The
   soname and the package rule switch by themselves at 1.0.
 - `CREEKDB_STORAGE_VERSION` and `CREEKDB_MIN_STORAGE_VERSION`; the upgrade steps in `src/storage/db_header.cpp`; databases of
-  formats 1, 2 and 3 frozen in `test/compat/storage_v1`, `storage_v2` and `storage_v3`, which `ApiCompat.*` opens read-only, refuses to write
-  to without the option, and upgrades with it. `CALL FILE_INFO()` says which format a database has and which library versions created and last
-  wrote it.
+  formats 1 to 4 frozen in `test/compat/storage_v1` to `storage_v4`, which the `ApiCompat.*` tests open read-only, refuse to
+  write to without the option, and upgrade with it. `CALL FILE_INFO()` says which format a database has and which library
+  versions created and last wrote it.
 - `test/c_api/abi_symbols.txt`: `c_api.abi_symbols` fails when a C function disappears, and `CApiTest.AbiOfStructsAndEnums`
   when a struct or enum changes.
 - `CHANGELOG.md` is checked against the version header by `ApiCompat.ChangelogKnowsTheCurrentVersions`.

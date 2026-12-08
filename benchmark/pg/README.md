@@ -1,10 +1,10 @@
-# creekdb vs Apache AGE vs plain SQL, over the same PostgreSQL tables
+# creek vs Apache AGE vs plain SQL, over the same PostgreSQL tables
 
 Three ways to answer the same graph questions on one PostgreSQL 18 server and one copy of the data:
 
 | system | how the query runs |
 |---|---|
-| creek  | `creek.cypher('g', ...)`: Cypher on the creekdb engine in the creek GPU worker, over a snapshot of `person` / `knows` loaded by `creek.refresh` |
+| creek  | `creek.cypher('g', ...)`: Cypher on the CreekDB engine in the creek GPU worker, over a snapshot of `person` / `knows` loaded by `creek.refresh` |
 | age    | Apache AGE 1.8.0 `cypher('social', ...)`: Cypher translated to PostgreSQL plans, CPU, over AGE's own label tables built from the same rows |
 | sql    | plain SQL on `person` / `knows`: joins and `WITH RECURSIVE` |
 
@@ -12,11 +12,12 @@ Three ways to answer the same graph questions on one PostgreSQL 18 server and on
 
 ```bash
 # once: stage the creek build and build AGE into build/pgext (no file goes into the conda env)
-benchmark/pg/stage_creek.sh [<creek build dir>]   # default ../creek/build/release (needs -DCREEKDB_BUILD_PG=ON)
+scripts/build.sh creek
+benchmark/pg/stage_creek.sh build/release          # copies creek and libcreekdb out of the build directory
 conda create -n creekdb-agebuild -c conda-forge bison flex make   # build tools AGE needs, separate env
 benchmark/pg/build_age.sh                          # downloads apache-age-1.8.0-src.tar.gz, checks SHA-512
 
-benchmark/pg/run.sh 100000          # also 1000000, 10000000 (only when the owner says so)
+benchmark/pg/run.sh 100000          # edges; also 1000000 and 10000000, which take much longer
 ```
 Options by environment: `REPS` (10), `WARMUP` (2), `TIMEOUT_MS` (60000), `THREADS` (16), `GPU_MB` (1024,
 the creek worker's GPU memory limit), `OUT`. Output in `benchmark/pg/results/<edges>_<date>/`:
@@ -84,7 +85,8 @@ runs done). Systems run one after another, never at the same time.
   is meant to call it); `creek_inline` (start in the text, every call runs alone) is reported too.
 - A cancelled creek statement does not stop the worker's query; run.sh sets `creek.query_timeout_ms`
   to the statement timeout so a timed-out query cannot hold the worker longer.
-- The GPU is shared with other users; `gpu.txt` records what they held before and after. When it is
-  busy, creek numbers are indicative only. The creek worker's GPU memory is capped at `GPU_MB`.
+- The GPU of the machine these results come from is shared with other users; `gpu.txt` records what
+  they held before and after. When it is busy, creek numbers are indicative only. The creek worker's
+  GPU memory is capped at `GPU_MB`.
 - Q5 in SQL is the plain recursive form without early termination (it explores to depth 10); Q8 is
   not written for AGE/SQL instead of inventing a slow iterative version.

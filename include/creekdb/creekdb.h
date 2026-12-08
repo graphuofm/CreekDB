@@ -84,7 +84,7 @@ struct SystemConfig {
     // on other systems.
     uint32_t threadQos = 0;
     // AP-20: a database of an older storage format opens for writing only with this set, and is then
-    // upgraded in place, which cannot be undone: older versions of creekdb cannot open it afterwards.
+    // upgraded in place, which cannot be undone: older versions of CreekDB cannot open it afterwards.
     // Without it such a database opens read-only and otherwise fails. It changes nothing for a
     // database of the current format or one opened read-only.
     bool upgradeStorage = false;

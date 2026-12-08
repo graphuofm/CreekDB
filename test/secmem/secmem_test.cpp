@@ -1,5 +1,5 @@
-// Regression tests of the security review of 2026-11-17 (issues/SECURITY_2026-11-17_input_memory.md
-// M-*, issues/SECURITY_2026-11-17_graph_dos_isolation.md G-*), through creekdb::Connection.
+// Regression tests of the security review of 2026-11-17, through creekdb::Connection. M-* are its
+// findings about input sizes and memory, G-* those about graph algorithms and isolation.
 //
 // The out-of-bounds writes of M-1 / M-4 / M-5 are never triggered here: every case asks for a size
 // just over a limit and expects the error that is raised before anything is allocated.

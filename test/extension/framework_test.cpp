@@ -95,9 +95,9 @@ TEST_F(ExtensionFrameworkTest, PreinstalledAndOfficialExtensions) {
         EXPECT_EQ(preinstalled[name], "true") << name;
     }
     EXPECT_EQ(run("INSTALL algo"),
-              "Extension algo is built into creekdb or ships with it as a plug-in. No need to INSTALL.");
+              "Extension algo is built into CreekDB or ships with it as a plug-in. No need to INSTALL.");
     EXPECT_EQ(run("LOAD EXTENSION algo"), "Extension: algo is already loaded. You can use it now.");
-    EXPECT_EQ(run("UPDATE algo"), "Extension algo is built into creekdb or ships with it as a plug-in: it is updated with creekdb.");
+    EXPECT_EQ(run("UPDATE algo"), "Extension algo is built into CreekDB or ships with it as a plug-in: it is updated with CreekDB.");
     EXPECT_NE(runError("UNINSTALL fts").find("cannot be uninstalled"), std::string::npos);
     auto loaded = rows("CALL SHOW_LOADED_EXTENSIONS() RETURN *");
     bool algo = false;
@@ -210,7 +210,7 @@ TEST_F(ExtensionFrameworkTest, InstallFromHttpRepository) {
 }
 
 TEST_F(ExtensionFrameworkTest, LoadFromPathAndVersionCheck) {
-    EXPECT_NE(runError(std::string("LOAD '") + CREEKDB_WRONG_VERSION_EXTENSION + "'").find("was built for creekdb 0.0.0-other"),
+    EXPECT_NE(runError(std::string("LOAD '") + CREEKDB_WRONG_VERSION_EXTENSION + "'").find("was built for CreekDB 0.0.0-other"),
               std::string::npos);
     EXPECT_NE(runError("LOAD '/nonexistent/libx.creekdb_extension'").find("does not exist"), std::string::npos);
     EXPECT_NE(run(std::string("LOAD EXTENSION '") + CREEKDB_SAMPLE_EXTENSION + "'").find("sample"), std::string::npos);

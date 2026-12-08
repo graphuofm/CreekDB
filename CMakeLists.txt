@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.26)
 # AP-25: there is no CUDA in a browser.
 if(EMSCRIPTEN OR CMAKE_TOOLCHAIN_FILE MATCHES "Emscripten")
-    message(FATAL_ERROR "WebAssembly is not supported: creekdb runs on an NVIDIA GPU through CUDA. See docs/platforms.md.")
+    message(FATAL_ERROR "WebAssembly is not supported: CreekDB runs on an NVIDIA GPU through CUDA. See docs/platforms.md.")
 endif()
 # Must be set before project(): enabling CUDA defines a default (sm_52) otherwise.
 # guide D10: sm_70 (Volta) is the minimum, as for RAPIDS; Pascal and older cannot run RAPIDS.

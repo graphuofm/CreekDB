@@ -116,7 +116,7 @@ TEST(ApiNoGpu, GpuTooOld) {
     EXPECT_EQ(unsupportedDeviceMessage(0, "H100", 9, 0, 70), "");
     // A development build for sm_86 only refuses what it has no code for, and says how to get it.
     const auto devBuild = unsupportedDeviceMessage(0, "Tesla T4", 7, 5, 86);
-    EXPECT_TRUE(contains(devBuild, "this build of creekdb needs sm_86 or newer")) << devBuild;
+    EXPECT_TRUE(contains(devBuild, "this build of CreekDB needs sm_86 or newer")) << devBuild;
     EXPECT_TRUE(contains(devBuild, "CUDA_ARCH=release")) << devBuild;
     EXPECT_EQ(unsupportedDeviceMessage(0, "RTX A5000", 8, 6), "");
     EXPECT_EQ(unsupportedDeviceMessage(0, "H100", 9, 0), "");

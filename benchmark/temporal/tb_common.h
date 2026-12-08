@@ -105,7 +105,7 @@ private:
     std::unique_ptr<LoadMonitor> monitor_;
 };
 
-// Ledger entries required by DEV.md for every GPU-slower query and result mismatch.
+// Issue ledger entries: every query where the GPU is slower than the reference, and every result mismatch.
 void ledgerSlower(const Options& o, const std::string& where, const std::string& query, const std::string& data,
     double oursMs, double refMs, const std::string& oursProfile, const std::string& refProfile);
 void ledgerMismatch(const Options& o, const std::string& where, const std::string& query, const std::string& data,

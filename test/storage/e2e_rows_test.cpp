@@ -146,7 +146,7 @@ TEST(StorageRows, DatabaseHeaderAndVersionCheck) {
     page = original;
     page[0] = 'X';
     writeHeader(page);
-    EXPECT_NE(openError(dir.path).find("not a creekdb database"), std::string::npos);
+    EXPECT_NE(openError(dir.path).find("not a CreekDB database"), std::string::npos);
     writeHeader(original);
     EXPECT_EQ(openError(dir.path), "");
 
@@ -156,8 +156,8 @@ TEST(StorageRows, DatabaseHeaderAndVersionCheck) {
     {
         std::ofstream(other.path + "/somefile") << "x";
     }
-    EXPECT_NE(openError(other.path).find("not a creekdb database"), std::string::npos);
-    EXPECT_NE(openError(other.path + "/somefile").find("not a creekdb database"), std::string::npos);
+    EXPECT_NE(openError(other.path).find("not a CreekDB database"), std::string::npos);
+    EXPECT_NE(openError(other.path + "/somefile").find("not a CreekDB database"), std::string::npos);
     auto ro = config();
     ro.readOnly = true;
     EXPECT_NE(openError(other.path + "/nothing", ro).find("does not exist"), std::string::npos);

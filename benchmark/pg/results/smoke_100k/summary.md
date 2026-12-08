@@ -1,4 +1,4 @@
-# creekdb / AGE / SQL, 100,000 edges
+# creek / AGE / SQL, 100,000 edges
 
 **Smoke run on a shared GPU, not a benchmark** (2026-12-06, run once to check the drivers; creek staged from the creek worktree build at ac161d1).
 

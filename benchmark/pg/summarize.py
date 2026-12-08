@@ -123,7 +123,7 @@ gpu = open(os.path.join(out, "gpu.txt")).read() if os.path.exists(os.path.join(o
 ws = json.load(open(os.path.join(out, "worker_status.json"))) if os.path.exists(os.path.join(out, "worker_status.json")) else {}
 
 L = []
-L.append(f"# creekdb / AGE / SQL, {int(edges):,} edges\n")
+L.append(f"# creek / AGE / SQL, {int(edges):,} edges\n")
 L.append(f"Graph: {params['persons']:,} persons, {params['edges']:,} knows edges (seed {params['seed']}, "
          f"out-degree max {params['outdeg_max']}, median {params['outdeg_median']}).")
 L.append(f"Each Q1-Q6/Q8 cell: {warm} warm-up runs, then {reps} measured runs, client wall time (pgdrv, libpq); "

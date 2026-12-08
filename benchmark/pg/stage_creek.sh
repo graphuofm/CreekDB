@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Copies a built creek extension (creek.so, control/SQL) and the libcreekdb it loads into the private
-# extension tree, so a benchmark run is not affected by later rebuilds of the creek worktree.
+# extension tree, so a benchmark run is not affected by later rebuilds.
 #
 #   stage_creek.sh [creek build dir] [ext tree]
-#     default build dir: $CREEK_BUILD or <workspace>/wt/creek/build/release
+#     default build dir: $CREEK_BUILD or ../creek/build/release beside this checkout; for a build of
+#                        this checkout pass build/release
 #     default ext tree:  <repo>/build/pgext   -> lib/creek.so, lib/libcreekdb.so.0.1, share/extension/creek*
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

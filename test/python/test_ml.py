@@ -235,8 +235,8 @@ def small_graph(n=20):
 
 
 class MlReviewTest(unittest.TestCase):
-    """Regression tests of review 3, part B (issues/REVIEW_2026-11-10_review3.md): each on a database of
-    its own, because they write."""
+    """Regression tests of the creekdb.ml review of 2026-11-10: each on a database of its own, because
+    they write."""
 
     def setUp(self):
         self.db, self.conn = small_graph()

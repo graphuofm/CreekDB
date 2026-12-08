@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# creekdb vs Apache AGE vs plain PostgreSQL SQL over the same tables, one graph size per run.
+# creek vs Apache AGE vs plain PostgreSQL SQL over the same tables, one graph size per run.
 #
 #   benchmark/pg/run.sh <edges>        edges: 100000 | 1000000 | 10000000 (any number works)
 #

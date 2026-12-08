@@ -10,7 +10,7 @@ namespace creekdb::ledger {
 // the data it ran on so it can be reproduced. The latest entries of the process are always kept in
 // memory (public interface: creekdb/diagnostics.h, CALL SHOW_ISSUES()). They also go to an append-only
 // JSON Lines file when the environment variable CREEKDB_ISSUE_LEDGER names one (ctest and the testing
-// tools set it) or setIssueLedgerPath did. scripts/issues.sh summarises the file.
+// tools set it) or setIssueLedgerPath did.
 enum class IssueKind {
     CPU_FALLBACK,      // rows of a query were processed on the CPU instead of the GPU
     GPU_SLOWER,        // our GPU execution was slower than the CPU reference (LadybugDB / Kuzu)

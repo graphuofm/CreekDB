@@ -32,7 +32,7 @@ const char* USAGE =
     "  -m, --mode <mode>         box (default), csv, tsv, json, jsonl, markdown\n"
     "      --max-rows <n>        rows printed per result, 0 = all (default: 40 interactive, all otherwise)\n"
     "      --timer, --no-timer   show compile and execution times (default: on when interactive)\n"
-    "      --gpu-memory <size>   device memory limit, e.g. 1GiB or 512M (default: 80% of free)\n"
+    "      --gpu-memory <size>   device memory limit, e.g. 1GiB or 512M (default: 80% of free, less 256 MiB)\n"
     "      --host-memory <size>  host cache limit (default: 25% of physical memory)\n"
     "      --gpu-device <n>      CUDA device to use (default 0)\n"
     "      --read-only           open the database read-only\n"

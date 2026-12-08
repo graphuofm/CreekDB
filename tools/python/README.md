@@ -1,7 +1,8 @@
-# creekdb for Python
+# CreekDB for Python
 
-GPU graph database client. `creekdb.Database`, `Connection`, `QueryResult`, plus data interop with cuDF,
-cuGraph, PyTorch, PyG, NetworkX, pandas, polars and PyArrow. The examples are in `examples/python`.
+The Python binding of the CreekDB engine, module `creekdb`: `Database`, `Connection`, `QueryResult`, plus
+data interop with cuDF, cuGraph, PyTorch, PyG, NetworkX, pandas, polars and PyArrow. The examples are in
+`examples/python`, and `docs/api.md` describes the API.
 
 ```python
 import creekdb
@@ -70,7 +71,7 @@ torch and CuPy, not to `CsrGraph.to_cudf` or cuGraph's edge list path.
 If the engine links one libcudf and Python's cuDF loads another copy, two RMM registries exist and
 zero-copy breaks or the process misbehaves. So:
 
-- Conda: env `creekdb-py` (`environment.yml`) has RAPIDS Python packages on Python 3.12, and the engine is
+- Conda: env `creekdb-py` (`tools/python/environment.yml`) has RAPIDS Python packages on Python 3.12, and the engine is
   built against that env's libraries: `CREEKDB_ENV=creekdb-py scripts/build.sh creekdb_python`, in `build/creekdb-py`.
   Env `creekdb` stays as it is: Python 3.15, no RAPIDS Python packages, `import creekdb` works there without the
   interop.
@@ -93,7 +94,7 @@ without env `creekdb-py` and `build/creekdb-py`.
 
 ## Packages
 
-Nothing here uploads anything.
+No package is published yet. These scripts build and test them locally; nothing here uploads anything.
 
 ```
 tools/python/build_wheel.sh     # dist/creekdb-*-cp312-cp312-manylinux_2_34_x86_64.whl: CUDA 12, sm_70 to sm_90 + PTX
@@ -111,7 +112,7 @@ The wheel:
   driver's. Everything RAPIDS is a dependency, resolved through `import creekdb` loading it.
 - Graph algorithms and vector indexes are plug-ins in the wheel (`libcreekdb_cugraph.so`, `libcreekdb_cuvs.so`) that load
   cuGraph / cuVS on first use. `pip install creekdb` brings only libcudf, RMM, kvikio, NVRTC and what they need: 11 wheels,
-  0.90 GB download, 1.61 GB installed (measured 2026-12-07; ours 53 MB / 170 MB of it). `creekdb[graph,vector,connectors]`:
+  0.90 GB download, 1.61 GB installed (measured 2026-12-07; the creekdb wheel is 53 MB / 170 MB of it). `creekdb[graph,vector,connectors]`:
   20 wheels, 4.02 GB download, 6.22 GB installed (libcugraph 0.97 GB, cuBLAS 0.58, cuVS 0.39, cuSPARSE 0.37,
   cuSOLVER 0.34, NCCL 0.34 of the download; the connectors wheel 39 MB / 120 MB). Without them such a query fails and names the extra.
 - NVRTC is NVIDIA's wheel (`nvidia-cuda-nvrtc-cu12`, through `cuda-toolkit[nvrtc]==12.*` as libcudf names it), a
@@ -128,4 +129,5 @@ The wheel:
 
 The smoke test (`tools/python/smoke_test.py`) runs in the clean env from an empty directory: the engine alone first,
 then with PyArrow, cuDF and cuGraph, comparing device addresses and checking that each library is mapped once.
-`ctest -R python.package` reruns it when the env is there, and skips otherwise. The envs are large and can go.
+`ctest -R python.package` reruns it when the env is there, and skips otherwise. The test envs are large and can be
+deleted afterwards.

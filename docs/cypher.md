@@ -1,11 +1,11 @@
 # Cypher manual
 
-This manual lists what the language supports today. Time-related syntax is in
+This manual lists what CreekDB's Cypher supports today. Time-related syntax is in
 [temporal.md](temporal.md); the client APIs are in [api.md](api.md).
 
 Every example here runs in the test suite (`ctest -R '^Docs\.cypher'`), and its output is compared
-with the text shown. Output is what `creekdb --mode csv` prints, so a NULL is an empty field. Each `##`
-section starts from an empty database, and its examples run in order.
+with the text shown. The output is what `creekdb --mode csv` prints, so a NULL is an empty field. Each
+`##` section starts from an empty database, and its examples run in order.
 
 Statements end with `;`. Keywords and identifiers are case-insensitive. Comments are `// ...` and
 `/* ... */`. Backticks quote identifiers: `` `my column` ``.
@@ -33,12 +33,12 @@ MATCH (p:Person {name: 'Carol'}), (c:City {name: 'Lyon'}) CREATE (p)-[:LivesIn]-
 
 ### MATCH and WHERE
 
-A node pattern takes one label, several (`:A:B` and `:A|B` mean either), a label expression, or none, and optional property
-equalities. `WHERE` takes any boolean expression.
+A node pattern takes no label, one, or several: `:A:B` and `:A|B` both mean either. It can also give
+property equalities, as in `{name: 'Bob'}`. `WHERE` takes any boolean expression.
 
-A label expression also has `&`, `!`, `%` (any label) and brackets; `!` binds tightest, then `&`, then `|`, and a relationship
-pattern takes them too. A node belongs to one table, so `:A&B` of two different tables matches nothing. `CREATE` and `MERGE` need
-one plain label.
+Labels also combine with `&`, `!`, `%` (any label) and parentheses; `!` binds tightest, then `&`,
+then `|`. Relationship patterns take the same expressions. A node belongs to one table, so `:A&B`
+with two different tables matches nothing. `CREATE` and `MERGE` need one plain label.
 
 ```cypher
 MATCH (p:Person) WHERE p.age > 26 RETURN p.name, p.age ORDER BY p.age;
@@ -348,7 +348,7 @@ Dan,0,0
 `VALUE { query }` is one value. No rows give NULL, and more than one row for an outer row is an error.
 `COLLECT { query }` is a list of the rows, with NULLs and in the order of the body's `ORDER BY`; no rows
 give an empty list. The body is a whole query that returns one column and doesn't write. It can read the
-variables around it anywhere, also after a `WITH`.
+outer query's variables anywhere, also after a `WITH`.
 
 ```cypher
 MATCH (p:Person) WHERE p.age > VALUE { MATCH (o:Person) RETURN avg(o.age) } RETURN p.name;
@@ -393,8 +393,9 @@ Runtime error: A VALUE subquery returned more than one row.
 ```
 
 `x IN COLLECT { query }` and `NOT x IN COLLECT { query }` run as joins, without building a list. They
-answer like `x IN [list]`: `x` not in a set that holds a NULL is NULL, a NULL `x` is NULL unless the set
-is empty. `IN` binds tighter than arithmetic, so write `(a + 1) IN COLLECT { ... }`.
+answer as `x IN [list]` does: when `x` is not found and the set holds a NULL, the answer is NULL, and
+a NULL `x` gives NULL unless the set is empty. `IN` binds tighter than arithmetic, so write
+`(a + 1) IN COLLECT { ... }`.
 
 ```cypher
 MATCH (p:Person)
@@ -420,10 +421,10 @@ Alice
 ```
 
 `WITH name AS { query }` at the start of a statement names a query, and `LOAD FROM name` reads it, any
-number of times; it runs once and spills to host memory when it doesn't fit. Later ones can read earlier
-ones. Its columns are the names its `RETURN` gives, and they come into scope like those of a file. To read
-one twice in the same clause list, rename the first read's columns with `WITH`. It isn't recursive: use
-variable-length patterns.
+number of times. The named query runs once, and its result spills to host memory when it doesn't fit
+on the device. A later named query can read an earlier one. Its columns are the names its `RETURN`
+gives, and they come into scope like those of a file. To read one twice in the same query, rename the
+first read's columns with `WITH`. Named queries are not recursive: use variable-length patterns.
 
 ```cypher
 WITH friends AS { MATCH (p:Person)-[:Knows]->(o) RETURN p.name AS name, count(*) AS n },
@@ -522,11 +523,15 @@ names,since,hops
 
 ### Quantified path patterns
 
-`((a)-[r:Knows]->(b) WHERE r.since > 2016){1,3}` is one hop, repeated: `{m,n}`, `{m,}`, `{,n}`, `{n}`, `+` (one or more) and `*` (zero or more). The
-condition holds at every hop, and can read both ends of the hop and the relationship, but nothing from outside the brackets. Nodes can stand
-next to it, `(x)((a)-[r]->(b)){1,3}(y)`, and the first hop then starts at `x` and the last one ends at `y`; a node left out is any node.
-After the pattern `a`, `b` and `r` are lists: the left end, the right end and the relationship of each hop. Paths are matched as `*` paths are:
-walks unless `recursive_pattern_semantic` says otherwise, an upper bound left out is `var_length_extend_max_depth`.
+`((a)-[r:Knows]->(b) WHERE r.since > 2016){1,3}` repeats one hop. The quantifier is `{m,n}`, `{m,}`,
+`{,n}`, `{n}`, `+` (one or more) or `*` (zero or more). The condition must hold at every hop. It can
+read the relationship and both ends of the hop, but nothing from outside the parentheses.
+
+Nodes can stand on either side, as in `(x)((a)-[r]->(b)){1,3}(y)`: the first hop then starts at `x`
+and the last one ends at `y`. A node left out is any node. After the pattern, `a`, `b` and `r` are
+lists: the left end, the right end and the relationship of each hop. Paths are matched as `*` paths
+are: as walks unless `recursive_pattern_semantic` says otherwise, and a missing upper bound is
+`var_length_extend_max_depth`.
 
 ```cypher
 MATCH (x:Person {name: 'Alice'})((a)-[r:Knows]->(b) WHERE r.since > 2016 AND b.age > a.age){1,2}(y)
@@ -538,7 +543,8 @@ y.name,via,since
 Carol,[Alice],[2018]
 ```
 
-The hop can hold only one relationship: `((a)-->(b)-->(c)){2}` is an error. With no hops, `x` and `y` are one node, of a table the relationship connects (as with `*0..n`).
+The hop can hold only one relationship: `((a)-->(b)-->(c)){2}` is an error. With zero hops, `x` and
+`y` are the same node, from a table the relationship connects (as with `*0..n`).
 
 ### Shortest paths
 
@@ -605,18 +611,22 @@ age,INT64,false
 Other catalog functions: `SHOW_CONNECTION`, `SHOW_SEQUENCES`, `SHOW_MACROS`, `SHOW_FUNCTIONS`,
 `SHOW_INDEXES`, `SHOW_CONSTRAINTS`, `SHOW_WARNINGS`, `CLEAR_WARNINGS`, `CATALOG_VERSION`, `DB_VERSION`,
 `CURRENT_SETTING`, `STORAGE_INFO`, `STATS_INFO`, `FSM_INFO`, `FILE_INFO`, `BM_INFO`,
-`SHOW_ATTACHED_DATABASES`, `SHOW_LOADED_EXTENSIONS`, `SHOW_OFFICIAL_EXTENSIONS`, `SHOW_ISSUES`,
-`CLEAR_ISSUES`, `QUERY_HISTORY`, `CLEAR_QUERY_HISTORY` (the database's latest statements with their times, rows,
-errors and whether they were slow, see `slow_query_threshold_ms`), `SHOW_PLAN_CACHE`, `CLEAR_PLAN_CACHE` (cached plans:
-hits, plans made, plans made again because a range estimate's parameter values moved to another class, and why a
-statement is not cached).
+`SHOW_ATTACHED_DATABASES`, `SHOW_LOADED_EXTENSIONS`, `SHOW_OFFICIAL_EXTENSIONS`, `SHOW_ISSUES` and
+`CLEAR_ISSUES`.
+
+`QUERY_HISTORY` lists the database's latest statements with their times, rows and errors, and whether
+they were slow (see `slow_query_threshold_ms`); `CLEAR_QUERY_HISTORY` empties it. `SHOW_PLAN_CACHE`
+lists the statements of the plan cache: how often the cached plan was used, how often a plan was
+made, how often it was made again because new parameter values changed a range estimate, and why a
+statement is not cached. `CLEAR_PLAN_CACHE` empties it.
 
 ### CALL subqueries
 
-`CALL { query }` runs a whole query for every row so far; its rows join the row they came from, so a row with none is gone. The
-brackets of `CALL (a, b) { query }` list what it sees of the rows around it, `CALL (*)` means all of them, and without brackets it sees
-nothing. A `WITH a` as the first clause imports nothing. What it returns needs a name, and a node it returns is a node variable after the
-call.
+`CALL { query }` runs a whole query for every incoming row. Its result rows are joined to the row they
+came from, so an incoming row with no result is dropped. `CALL (a, b) { query }` lists the outer
+variables the body can read, `CALL (*)` means all of them, and without the parentheses it reads none.
+A `WITH a` as the body's first clause does not import `a`. Every column the body returns needs a name
+(`AS`), and a node it returns is a node variable after the call.
 
 ```cypher
 MATCH (p:Person)
@@ -645,9 +655,10 @@ Bob,Carol
 Carol,Dan
 ```
 
-A query can end with it, and then returns what it returns. A body can write, also without a `RETURN`, when the rows go on as they
-were. It then runs once per row, equal rows too; everything in a statement still runs in one transaction, and reads in the body see
-the database as it was before this clause.
+A query can end with a `CALL` subquery, and then returns what the subquery returns. The body can write.
+Without a `RETURN`, the incoming rows go on as they were. A body that writes runs once per row, also
+for equal rows. The whole statement still runs in one transaction, and reads in the body see the
+database as it was before this clause.
 
 ```cypher
 CREATE NODE TABLE Note(id INT64 PRIMARY KEY, who STRING);
@@ -663,9 +674,11 @@ Alice,30
 Carol,35
 ```
 
-`IN TRANSACTIONS [OF n ROWS]` (1000 by default) commits after every n rows, so that a long load or delete does not hold one big
-transaction. What is before the `CALL` runs in a snapshot and only reads; after it come only `WITH`, `RETURN` and clauses that read, in a new
-snapshot. If a batch fails the statement fails, and earlier batches stay committed. It cannot run inside `BEGIN TRANSACTION` or in a batch.
+`IN TRANSACTIONS [OF n ROWS]` (1000 by default) commits after every n rows, so that a long load or
+delete does not hold one big transaction. The clauses before the `CALL` only read, from one snapshot.
+After it, only `WITH`, `RETURN` and clauses that read can follow, and they see a new snapshot. If a
+batch of rows fails, the statement fails and the earlier batches stay committed. It cannot run inside
+`BEGIN TRANSACTION` or through `executeBatch`.
 
 ```cypher
 UNWIND range(1, 10) AS i CALL (i) { CREATE (:Note {id: 100 + i, who: 'batch'}) } IN TRANSACTIONS OF 4 ROWS;
@@ -687,9 +700,9 @@ made
 
 ### HINT, EXPLAIN and PROFILE
 
-`HINT` fixes the join order of a `MATCH`, whose nodes and relationships must all be named. `EXPLAIN` prints the plan without running
-it. `PROFILE` runs the query and prints the plan with measurements. The plan text is for people and
-can change between versions.
+`HINT` fixes the join order of a `MATCH`, whose nodes and relationships must all be named. `EXPLAIN`
+prints the plan without running it. `PROFILE` runs the query and prints the plan with measurements.
+The plan text is for people and can change between versions.
 
 ```cypher
 MATCH (a:Person)-[l:LivesIn]->(c:City) HINT (a JOIN l) JOIN c RETURN count(*) AS rows;
@@ -752,18 +765,19 @@ t.id,previous,total,place
 ```
 
 NULL is the largest value, as in `ORDER BY`: it sorts last when ascending and first when descending,
-which is why transaction 5 ranks first in its account; `NULLS FIRST` and `NULLS LAST` work here too. NULL
-partition keys form one partition. Rows that
-are equal on the `ORDER BY` keys are peers: they get the same rank. Without `ORDER BY`, all rows of a
-partition are peers, and functions that number rows follow the order the rows arrive in. With `ORDER BY`,
-the remaining ties are broken by the other columns, so results don't depend on chunking or batching.
+which is why transaction 5 ranks first in its account. `NULLS FIRST` and `NULLS LAST` work here too.
+NULL partition keys form one partition. Rows that are equal on the `ORDER BY` keys are peers: they get
+the same rank. Without `ORDER BY`, all rows of a partition are peers, and functions that number rows
+follow the order the rows arrive in. With `ORDER BY`, the remaining ties are broken by the other
+columns, so results don't depend on chunking or batching.
 
-A frame says which rows an aggregate, `first_value`, `last_value` or `nth_value` looks at: `ROWS` counts
-rows, `GROUPS` counts groups of peers, `RANGE` measures the distance in the `ORDER BY` key, which can be a
-number, or a `DATE` or `TIMESTAMP` with an `INTERVAL`. `EXCLUDE` is not supported. Bounds are `UNBOUNDED PRECEDING`, `n PRECEDING`, `CURRENT ROW`, `n FOLLOWING` and
-`UNBOUNDED FOLLOWING`, where `n` is a constant or a parameter. `ROWS 2 PRECEDING` means
-`ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`. As in SQL, the default frame is `RANGE BETWEEN UNBOUNDED
-PRECEDING AND CURRENT ROW` with `ORDER BY`, which reaches the last peer, and the whole partition without.
+A frame says which rows an aggregate, `first_value`, `last_value` or `nth_value` looks at. `ROWS`
+counts rows, `GROUPS` counts groups of peers, and `RANGE` measures the distance in the `ORDER BY` key,
+which can be a number, or a `DATE` or `TIMESTAMP` with an `INTERVAL`. Bounds are `UNBOUNDED PRECEDING`,
+`n PRECEDING`, `CURRENT ROW`, `n FOLLOWING` and `UNBOUNDED FOLLOWING`, where `n` is a constant or a
+parameter. `ROWS 2 PRECEDING` means `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`. As in SQL, the default
+frame is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` with `ORDER BY`, which reaches the last
+peer, and the whole partition without. `EXCLUDE` is not supported.
 
 ```cypher
 MATCH (t:Tx)
@@ -786,8 +800,8 @@ Windowed `SUM` follows the rules of the aggregate: integers are exact, and a fra
 `INT64` is an error. A window over a whole partition gives the same bits as `GROUP BY`.
 
 A `WINDOW` clause after the items of a `RETURN` or `WITH` names windows for that clause. `OVER w` uses one as
-it is. `OVER (w ORDER BY ...)` and `v AS (w ...)` build on one, as in SQL: they can add an `ORDER BY` or a frame
-if it has none, never change its `PARTITION BY`, and it must not have a frame.
+it is. `OVER (w ORDER BY ...)` and `v AS (w ...)` build on one, as in SQL: they can add a frame, and an
+`ORDER BY` if `w` has none; they cannot change its `PARTITION BY`, and `w` itself must not have a frame.
 
 ```cypher
 MATCH (t:Tx)
@@ -827,9 +841,9 @@ t.id
 5
 ```
 
-In `executeBatch` each parameter set is its own partition. Under `SEQUENCED`, each instant is its own
-partition, so the result at any instant is that of the query `AT VALID TIME` that instant. Input that
-doesn't fit on the device spills to host memory.
+In `executeBatch` ([api.md](api.md)) each parameter set is its own partition. Under `SEQUENCED`
+([temporal.md](temporal.md)) each instant is its own partition, so the result at any instant is that
+of the query `AT VALID TIME` that instant. Input that doesn't fit on the device spills to host memory.
 
 `OVER`, `PARTITION`, `ROWS`, `RANGE`, `PRECEDING` and `FOLLOWING` are not reserved: they can still be names.
 A window function can't appear in `WHERE`, in an aggregate's argument or in another window function:
@@ -842,13 +856,13 @@ MATCH (t:Tx) WHERE rank() OVER (ORDER BY t.id) = 1 RETURN t.id;
 Binder error: Window functions are only allowed in RETURN and WITH items and in their ORDER BY.
 ```
 
-Not implemented: `DISTINCT` in window functions, `COLLECT` and registered aggregates over a window,
-named windows (`WINDOW w AS`), `NULLS FIRST` and `NULLS LAST`, `GROUPS` frames and `EXCLUDE`.
+Not implemented: `DISTINCT` in window functions, `COLLECT` and the other aggregates that the table
+above does not list, and `EXCLUDE` in a frame.
 
 ## Expressions and functions
 
-`CALL SHOW_FUNCTIONS()` lists every function name. Most follow their obvious names:
-`upper`, `substring`, `list_sort`, `abs`, `date_part`, and so on.
+`CALL SHOW_FUNCTIONS()` lists every function. Most have the usual names: `upper`, `substring`,
+`list_sort`, `abs`, `date_part`, and so on.
 
 ### Arithmetic and NULL
 
@@ -1057,9 +1071,10 @@ p.age
 
 ### FOREACH
 
-`FOREACH (x IN list | clauses)` runs updating clauses (`CREATE`, `MERGE`, `SET`, `DELETE`, `REMOVE`, another `FOREACH`) for
-every element of the list, on every row. The rows go on as they were, with what `SET` changed; `x` and what the clauses bind are not
-visible after it. A NULL or empty list does nothing. Over `nodes(p)` and `rels(p)` the variable is a node or a relationship, so `SET` works.
+`FOREACH (x IN list | clauses)` runs updating clauses (`CREATE`, `MERGE`, `SET`, `DELETE`, `REMOVE`,
+another `FOREACH`) for every element of the list, on every row. The rows go on as they were, with what
+`SET` changed; `x` and what the clauses bind are not visible after it. A NULL or empty list does
+nothing. Over `nodes(p)` and `rels(p)` the variable is a node or a relationship, so `SET` works on it.
 
 ```cypher
 CREATE NODE TABLE Tag(name STRING PRIMARY KEY, n INT64);
@@ -1076,15 +1091,16 @@ blue,8
 red,6
 ```
 
-All elements of a list are written together, as with `UNWIND`: a clause that reads what it sets sees the value from before the
-`FOREACH`, not the one the previous element wrote.
+All elements of a list are written together, as with `UNWIND`: a clause that reads what it sets sees
+the value from before the `FOREACH`, not the one the previous element wrote.
 
 ### SET and REMOVE
 
 `SET` also accepts `p += {...}` (update the listed properties) and `p = {...}` (set the listed
 properties and clear the rest; the primary key stays and can't be listed). `REMOVE p.x` sets a
-property to NULL. A write can be followed by `RETURN`, which sees the new values. The items of one `SET`
-apply in order, each reading what the ones before it wrote: `SET p.age = p.age + 1, p.age = p.age * 2` does both.
+property to NULL. A write can be followed by `RETURN`, which sees the new values. The items of one
+`SET` apply in order, each reading what the ones before it wrote:
+`SET p.age = p.age + 1, p.age = p.age * 2` does both.
 
 ```cypher
 MATCH (p:Person {name: 'Bob'}) SET p.age = 26, p.city = 'Oslo' RETURN p.age, p.city;
@@ -1303,10 +1319,13 @@ c.title
 ink
 ```
 
-A primary key can have several columns, `PRIMARY KEY(a, b)`. Rows are unique on all of them together and none can be NULL. `CREATE` and `MERGE` need
-them all. A relationship file has as many columns per end as that end's key has, in the key's order, before the properties. Columns of a key cannot be
-floats, and tables with time clauses (and relationship tables with them between such nodes) need keys of one column. A condition on the key columns reads the
-table as any other condition does; the key's index keeps them unique and finds the ends in `COPY`.
+A primary key can have several columns, `PRIMARY KEY(a, b)`. Rows are unique on all of them together,
+and none can be NULL. `CREATE` and `MERGE` need them all. A relationship file has as many columns per
+end as that end's key has, in the key's order, before the properties. Key columns cannot be floats.
+A table with time clauses ([temporal.md](temporal.md)) needs a key of one column, and a relationship
+table with time clauses cannot connect node tables whose keys have several columns. A condition on
+the key columns scans the table as any other condition does; the key's index keeps the rows unique
+and finds the end nodes in `COPY`.
 
 ```cypher
 CREATE NODE TABLE Seat(row INT64, letter STRING, passenger STRING, PRIMARY KEY(row, letter));
@@ -1397,11 +1416,13 @@ y,a,b
 
 ### Indexes and constraints
 
-`CREATE INDEX [name] FOR (n:T) ON (n.a [, n.b ...])` keeps the rows of a table sorted by those properties, on the GPU, and up to date
-after every write; it is saved with checkpoints. `FOR ()-[r:R]-() ON (r.p)` does the same for relationship properties. The planner
-looks up conditions that compare the properties with constants or parameters: equality on all of them, or on all but the last and a
-range on that one. Rows with a NULL in any of the properties are not in an index. A range that keeps much of the table is scanned
-instead; `EXPLAIN` shows `IndexLookup` when the index is used.
+`CREATE INDEX [name] FOR (n:T) ON (n.a [, n.b ...])` keeps the rows of a table sorted by those
+properties, on the GPU. The index is up to date after every write and is saved with checkpoints.
+`FOR ()-[r:R]-() ON (r.p)` does the same for relationship properties. The planner uses an index for
+conditions that compare its properties with constants or parameters: equality on all of them, or
+equality on all but the last and a range on that one. Rows with a NULL in any of the properties are
+not in the index. A range that keeps much of the table is scanned instead; `EXPLAIN` shows
+`IndexLookup` when the index is used.
 
 ```cypher
 CREATE NODE TABLE Member(id INT64 PRIMARY KEY, email STRING UNIQUE NOT NULL, age INT64 CHECK (age >= 0), city STRING);
@@ -1418,12 +1439,18 @@ m.id
 2
 ```
 
-Constraints are checked at the end of every statement that writes the table, on the rows it inserted or changed, and on all rows when
-the constraint is created. A violation fails the statement, which then has no effect; inside `BEGIN TRANSACTION` the whole transaction
-rolls back, as for any error. `UNIQUE` (one or several properties) ignores rows with a NULL in them and is on node tables only; its index
-serves lookups too. `NOT NULL` requires a property to exist, as every row has every property. `CHECK (condition)` fails for a row where the
-condition is false; NULL passes. A condition reads the row's properties, by name or through the pattern's variable, and no parameters,
-aggregates, subqueries or random functions. They are written in the table definition (as above, or as elements `UNIQUE (a, b)`,
+Constraints are checked at the end of every statement that writes the table, on the rows it inserted
+or changed, and on all rows when the constraint is created. A violation fails the statement, which
+then has no effect; inside `BEGIN TRANSACTION` the whole transaction rolls back, as for any error.
+
+- `UNIQUE` (one or several properties) ignores rows with a NULL in them and is for node tables only.
+  Its index serves lookups too.
+- `NOT NULL` requires a value.
+- `CHECK (condition)` fails for a row where the condition is false; NULL passes. The condition reads
+  the row's properties, by name or through the pattern's variable. It cannot use parameters,
+  aggregates, subqueries or random functions.
+
+Constraints are written in the table definition (as above, or as the elements `UNIQUE (a, b)` and
 `CHECK (a < b)`) or with `CREATE CONSTRAINT`:
 
 ```cypher
@@ -1495,8 +1522,9 @@ t.id
 
 Algorithms run with cuGraph on a projected graph. `PROJECT_GRAPH(name, node tables, rel tables)`
 projects whole tables, and `PROJECT_GRAPH_CYPHER(name, query)` projects what a query returns. Both
-last until `DROP_PROJECTED_GRAPH` or until the database closes. The algorithms are `PAGE_RANK`,
-`WCC`, `SCC`, `KCORE`, `LOUVAIN` and `SPANNING_FOREST`; `node` in the result is the node itself.
+last until `DROP_PROJECTED_GRAPH` or until the database closes. The algorithms include `PAGE_RANK`,
+`WCC`, `SCC`, `KCORE` (also `K_CORE_DECOMPOSITION`), `LOUVAIN` and `SPANNING_FOREST`; `node` in the
+result is the node itself. The algorithms on temporal graphs are in [temporal.md](temporal.md).
 
 ```cypher
 CREATE NODE TABLE N(id INT64 PRIMARY KEY);
@@ -1557,7 +1585,9 @@ id
 
 ## Settings and administration
 
-`CALL name = value` changes a setting for the connection, and `CURRENT_SETTING` reads it.
+`CALL name = value` changes a setting, and `CURRENT_SETTING` reads it. Most settings hold for the
+connection that set them; [configuration.md](configuration.md) says which ones act on the whole
+database or process.
 
 ```cypher
 CALL var_length_extend_max_depth = 5;
@@ -1576,7 +1606,7 @@ var_length_extend_max_depth
 | `var_length_extend_max_depth` | 30 | Upper bound of `*` without one |
 | `recursive_pattern_semantic` | `WALK` | Default path semantics |
 | `home_directory`, `file_search_path` | empty | `~` in paths; directories searched for relative paths |
-| `checkpoint_threshold`, `auto_checkpoint`, `force_checkpoint_on_close` | 16 MiB, true, true | Checkpoint triggers |
+| `checkpoint_threshold`, `auto_checkpoint`, `force_checkpoint_on_close` | 64 MiB, true, true | Checkpoint triggers |
 | `warning_limit` | 8192 | Warnings kept per `COPY` |
 | `progress_bar` | false | Progress callback and the shell's progress bar |
 | `gpu_deterministic` | false | Bit-identical results between runs |
@@ -1604,26 +1634,29 @@ a.id,a.x
 1,one
 ```
 
-Extensions are built in. `algo`, `fts`, `json` and `vector` are loaded from the start; the others
-need `LOAD`. `httpfs` reads remote files, `llm` computes embeddings, and `sqlite`, `duckdb` and
-`postgres` let `ATTACH`, `DETACH` and `USE` read other databases. `USE` holds for the connection that ran
-it; attached databases are visible to every connection of the process. Extension names in `INSTALL`,
-`LOAD`, `UPDATE` and `UNINSTALL` are plain names (letters, digits, underscores).
+The extensions that `SHOW_OFFICIAL_EXTENSIONS` lists ship with the engine and need no `INSTALL`.
+`algo`, `fts`, `json` and `vector` are loaded from the start; the others need `LOAD`. `httpfs` reads
+remote files, `llm` computes embeddings, and `sqlite`, `duckdb` and `postgres` let `ATTACH`, `DETACH`
+and `USE` read other databases. `USE` holds for the connection that ran it; attached databases are
+visible to every connection of the process. Extension names in `INSTALL`, `LOAD`, `UPDATE` and
+`UNINSTALL` are plain names (letters, digits, underscores).
 
 ```cypher
 LOAD sqlite;
 ```
 
-Attached databases are read-only, and what that means differs by type. A creekdb or SQLite database
-is opened read-only; an attached DuckDB database also runs without external access (its SQL cannot
-read host files, install extensions or reach the network). For PostgreSQL the read-only mode is
+Attached databases are read-only, and what that means differs by type. A CreekDB or SQLite database
+is opened read-only. An attached DuckDB database also runs without external access: its SQL cannot
+read host files, install extensions or reach the network. For PostgreSQL the read-only mode is
 advisory: the session starts with `default_transaction_read_only = on`, but `SQL_QUERY` sends SQL
-to the server as is, and `SET default_transaction_read_only = off` turns it back off; connect with
-a role that has only `SELECT` privileges when the server must be protected. Statement texts kept by
-`QUERY_HISTORY`, the slow-query log, the logs and `EXPLAIN` show `password=***` in place of
-passwords, URL passwords and other secret-like option values. `INSTALL` downloads an extension
-binary and loads it, so a repository must be an `https://` URL or a local directory (`http://` is
-accepted for `127.0.0.1` and `localhost` only).
+to the server as is, and `SET default_transaction_read_only = off` turns it back off. Connect with
+a role that has only `SELECT` privileges when the server must be protected.
+
+Statement texts kept by `QUERY_HISTORY`, the slow-query log, the logs and `EXPLAIN` show
+`password=***` in place of passwords, URL passwords and other secret-like option values.
+
+`INSTALL` of any other extension downloads a binary and loads it, so its repository must be an
+`https://` URL or a local directory (`http://` is accepted for `127.0.0.1` and `localhost` only).
 
 ```cypher
 CALL SHOW_OFFICIAL_EXTENSIONS() WHERE preinstalled RETURN name ORDER BY name;
@@ -1639,9 +1672,7 @@ vector
 
 ## Known gaps
 
-These are not implemented. The parser rejects them.
-
-`FINISH` and `LOAD CSV` (use `LOAD FROM`) are not supported:
+`FINISH` and `LOAD CSV` (use `LOAD FROM`) are not implemented. The parser rejects them:
 
 ```cypher
 MATCH (n) FINISH;
@@ -1672,9 +1703,8 @@ Other limits:
 
 ## Differences from Kuzu and LadybugDB
 
-The language is close to these systems, but this engine is not a drop-in replacement. The file format
-is its own, and error messages have their own wording. The differences below are deliberate: each one
-shows where this engine differs from them.
+The language is close to that of Kuzu and LadybugDB, but CreekDB is not a drop-in replacement. The
+file format, catalog versions and error messages are its own. The differences below are deliberate.
 
 ```cypher
 RETURN CAST(true AS STRING) AS a, CAST(4.5 AS STRING) AS b, CAST([1, 2] AS STRING) AS c,
@@ -1714,5 +1744,5 @@ true,4.5,"[1, 2]",false,else,-1 day -02:00:00
 | `EXPORT DATABASE` | Keeps `DEFAULT` values and sequence positions. |
 | `COUNT { MATCH ... RETURN DISTINCT x }` | Supported. |
 | File extension in `COPY` / `LOAD` | Matched case-insensitively. |
-| `typeof(p)` of a path | `PATH`. Catalog versions, page layout and chunk layout are this engine's own. |
-| `INSTALL` | Extensions are built in, so nothing is downloaded for them. |
+| `typeof(p)` of a path | `PATH`. |
+| `INSTALL` | The official extensions ship with the engine, so nothing is downloaded for them. |

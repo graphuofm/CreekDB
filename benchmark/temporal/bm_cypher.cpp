@@ -558,7 +558,7 @@ int bmT08(const Options& o) {
 
 namespace tbench {
 
-// BM-T03: Gradoop's CitiBike workload. Gradoop itself: see handoff/tbench.md and the report.
+// BM-T03: Gradoop's CitiBike workload. Gradoop itself (0.6.0 on a local Flink) runs through the driver in ext/.
 int bmT03(const Options& o) {
     Report rep(o, "t03");
     // The whole history Gradoop's paper covers when it is there (97.5M trips; its CBA program selects 2017 and 2018 from it), the
@@ -813,7 +813,7 @@ int bmT02(const Options& o) {
     e.reopen();
     const int64_t bytesAfter = dirBytes(ourDir);
     rep.note("BM-T02 storage: " + std::to_string(bytesLoaded >> 20) + " MiB after load, " + std::to_string(bytesAfter >> 20) + " MiB after " + std::to_string(log.size()) +
-             " operations: " + fmt(static_cast<double>(bytesAfter - bytesLoaded) / std::max<size_t>(log.size(), 1), 0) + " bytes per operation (the database keeps per-row history and the manifests + WAL, see handoff/tstorage.md)");
+             " operations: " + fmt(static_cast<double>(bytesAfter - bytesLoaded) / std::max<size_t>(log.size(), 1), 0) + " bytes per operation (the database keeps both the per-row history and the manifests + WAL)");
     // Replay on the reference, answers at each checkpoint.
     const std::string refName = "ref_t02";
     creekdb::check::removeAll(o.data + "/dbs/" + refName);

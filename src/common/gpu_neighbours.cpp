@@ -1,5 +1,5 @@
 // What else is happening on this GPU, for the message of a lost context. A context can end without any fault of
-// ours: see handoff/triangle.md. NVML gives this without root or dmesg; without NVML the answer is empty.
+// ours: on a shared GPU, another process's fault can end it (cudaErrorLaunchFailure). NVML gives this without root or dmesg; without NVML the answer is empty.
 #include <dlfcn.h>
 #include <unistd.h>
 

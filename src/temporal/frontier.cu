@@ -1010,7 +1010,7 @@ Frontier sampleOp(const Frontier& in, const SampleOp& op, const OpContext& ctx) 
     }
     const int64_t total = detail::exclusiveScan(cnt.data(), off.data(), n);
     if (detail::readValue(tooMany.data())) {
-        throw RuntimeException("sample: a vertex has 2^32 or more candidate edges (EC-11)");
+        throw RuntimeException("sample: a vertex has 2^32 or more candidate edges");
     }
     Frontier out(total, in.layout());
     if (total == 0) {

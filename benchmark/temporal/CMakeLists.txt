@@ -1,4 +1,4 @@
-# The temporal benchmarks (guide/06 BM-20..22, guide/10 BM-T). See tbench.cpp and handoff/tbench.md.
+# The temporal benchmarks (guide/06 BM-20..22, guide/10 BM-T). tbench.cpp describes the driver and its options.
 add_executable(tgen tgen.cpp)
 
 # COST baseline: single-threaded, tuned for this machine.

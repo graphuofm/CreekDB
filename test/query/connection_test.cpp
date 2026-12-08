@@ -224,6 +224,13 @@ TEST_F(ConnectionTest, TransactionsAndDdl) {
     EXPECT_EQ(q("CALL show_sequences() RETURN name, `start value`"), "s|5");
 }
 
+// The message names the node only when the pattern does: an anonymous node left two spaces.
+TEST_F(ConnectionTest, MissingPrimaryKeyMessage) {
+    q("CREATE NODE TABLE Person(id INT64, name STRING, PRIMARY KEY(id))");
+    EXPECT_EQ(err("CREATE (:Person {name: 'x'})"), "Binder error: Create node expects primary key id as input.");
+    EXPECT_EQ(err("CREATE (p:Person {name: 'x'})"), "Binder error: Create node p expects primary key id as input.");
+}
+
 TEST_F(ConnectionTest, TimeoutAndInterrupt) {
     loadPeople();
     conn->setQueryTimeout(1);

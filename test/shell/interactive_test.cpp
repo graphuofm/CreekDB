@@ -70,7 +70,7 @@ public:
     void send(const std::string& keys) { ASSERT_EQ(write(fd_, keys.data(), keys.size()), static_cast<ssize_t>(keys.size())); }
     // Ctrl-D, once the line editor is reading. libedit prints the prompt before it leaves cooked mode,
     // and until then the terminal turns Ctrl-D into a NUL byte that does not end the session (a person
-    // presses it again; see handoff/api.md).
+    // presses it again).
     void sendEndOfInput() {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         termios mode{};

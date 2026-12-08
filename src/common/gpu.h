@@ -168,7 +168,7 @@ private:
 std::shared_ptr<QueryMemoryAccount> currentQueryMemoryAccount();
 
 // All work, cuDF calls and our kernels alike, is issued on stream 0. Host code that reads device results synchronizes
-// it first. What stream 0 is depends on who makes the call (measured, issues/REVIEW_2026-11-10_gpumem.md "Streams"):
+// it first. What stream 0 is depends on who makes the call (measured in the GPU memory review of 2026-11-10):
 // - libcudf and librmm are built without per-thread default streams (cudf::is_ptds_enabled() is false): their stream 0
 //   is the legacy default stream of the process, which synchronizes implicitly with every other blocking stream.
 //   gpu::stream().sync() synchronizes that stream: it waits for the work of every host thread, not only the caller's.

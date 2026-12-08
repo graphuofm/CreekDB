@@ -227,13 +227,13 @@ std::string ExtensionManager::loadLibrary(const std::string& name, const std::st
     auto init = reinterpret_cast<InitFn>(dlsym(handle, "creekdb_extension_init"));
     if (version == nullptr || init == nullptr) {
         dlclose(handle);
-        throw RuntimeException(path + " is not a creekdb extension (creekdb_extension_version / "
+        throw RuntimeException(path + " is not a CreekDB extension (creekdb_extension_version / "
                                       "creekdb_extension_init missing).");
     }
     if (std::string(version()) != CREEKDB_VERSION) {
         const std::string built = version();
         dlclose(handle);
-        throw RuntimeException("Extension " + name + " was built for creekdb " + built + ", this is " +
+        throw RuntimeException("Extension " + name + " was built for CreekDB " + built + ", this is " +
                                CREEKDB_VERSION + ".");
     }
     ExtensionContext context(name);
@@ -247,7 +247,7 @@ std::string ExtensionManager::install(const std::string& rawName, const std::str
     const std::string name = lower(rawName);
     requirePlainName(name);
     if (builtins_.count(name)) {
-        return "Extension " + name + " is built into creekdb or ships with it as a plug-in. No need to INSTALL.";
+        return "Extension " + name + " is built into CreekDB or ships with it as a plug-in. No need to INSTALL.";
     }
     std::string repo = repository;
     if (repo.empty()) {
@@ -322,7 +322,7 @@ std::string ExtensionManager::uninstall(const std::string& rawName) {
     const std::string name = lower(rawName);
     requirePlainName(name);
     if (builtins_.count(name)) {
-        throw RuntimeException("Extension " + name + " is built into creekdb or ships with it as a plug-in and "
+        throw RuntimeException("Extension " + name + " is built into CreekDB or ships with it as a plug-in and "
                                "cannot be uninstalled.");
     }
     const fs::path dir = fs::path(extensionDirectory()) / name;
@@ -338,7 +338,7 @@ std::string ExtensionManager::update(const std::string& rawName) {
     const std::string name = lower(rawName);
     requirePlainName(name);
     if (builtins_.count(name)) {
-        return "Extension " + name + " is built into creekdb or ships with it as a plug-in: it is updated with creekdb.";
+        return "Extension " + name + " is built into CreekDB or ships with it as a plug-in: it is updated with CreekDB.";
     }
     const fs::path dir = fs::path(extensionDirectory()) / name;
     if (!fs::exists(dir / libraryFileName(name))) {

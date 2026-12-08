@@ -1355,7 +1355,7 @@ NB_MODULE(_creekdb, m) {
         "name"_a,
         "Whether the plug-in `name` (cugraph, cuvs) and its RAPIDS library can be loaded; loads it if so.");
     m.def("_sample_neighbors", &sampleNeighbors, "graph"_a, "seeds"_a, "num_seeds"_a, "batches"_a, "fanouts"_a,
-        "replace"_a, "weighted"_a, "rng_seed"_a, "ML-01: GNN neighbour sampling over an exported graph; see creekdb.ml.");
+        "replace"_a, "weighted"_a, "rng_seed"_a, "GNN neighbour sampling over an exported graph; see creekdb.ml.");
 
     nb::class_<PyDeviceArray>(m, "DeviceArray",
         "A tensor in device memory over the engine's own buffers: torch.from_dlpack, cupy.asarray and "

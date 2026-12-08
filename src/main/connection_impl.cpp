@@ -818,7 +818,7 @@ std::unique_ptr<QueryResult> ConnectionImpl::executeBatch(PreparedStatement& sta
     }
     if (!impl.bound->readOnly || impl.bound->type != binder::StatementType::QUERY) {
         return std::make_unique<QueryResult>(QueryResultImpl::failure(
-            "Binder error: executeBatch runs read-only queries only (guide D9)."));
+            "Binder error: executeBatch runs read-only queries only."));
     }
     if (parameterSets.empty()) {
         return std::make_unique<QueryResult>(

@@ -417,7 +417,7 @@ TEST(ApiCompat, RefusesFormatsItCannotRead) {
         setStorageVersion(path, CREEKDB_STORAGE_VERSION + 1);
         auto message = openError(path, readOnly);
         EXPECT_TRUE(contains(message, "storage version " + std::to_string(CREEKDB_STORAGE_VERSION + 1))) << message;
-        EXPECT_TRUE(contains(message, "Use a newer creekdb")) << message;
+        EXPECT_TRUE(contains(message, "Use a newer CreekDB")) << message;
 
         setStorageVersion(path, CREEKDB_MIN_STORAGE_VERSION - 1);
         message = openError(path, readOnly);

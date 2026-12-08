@@ -1,21 +1,22 @@
 # Getting started
 
-creekdb is a graph database that runs its queries on an NVIDIA GPU. You use it with Cypher, from a shell
-or from C++, C or Python. This page goes from a build to a first query.
+The CreekDB engine is an embedded graph database that runs its queries on an NVIDIA GPU. You use it
+with Cypher, from a shell or from C++, C or Python. This page goes from a build to a first query. The
+PostgreSQL extension, creek, is covered in the [README](../README.md).
 
 Every example with output runs in the test suite (`ctest -R '^Docs\.getting_started'`).
 
 ## Requirements
 
-- Linux with an NVIDIA GPU of architecture `sm_70` (Volta) or later (`platforms.md`), and a CUDA 12 driver. There is no CPU
-  mode.
-- A conda environment named `creekdb` with these packages; `conda env create -f conda/environment.yml`
-  creates it. The versions are the ones the project is built with. The scripts look for it in
-  `$CREEKDB_CONDA_ROOT/envs/creekdb`; `CREEKDB_CONDA_ROOT` defaults to `~/miniforge3`.
+- Linux on x86-64 with an NVIDIA GPU of architecture `sm_70` (Volta) or newer and an NVIDIA driver that
+  supports CUDA 12 ([platforms.md](platforms.md)). There is no CPU mode.
+- A conda environment named `creekdb`; `conda env create -f conda/environment.yml` creates it. The
+  scripts look for it in `$CREEKDB_CONDA_ROOT/envs/creekdb`, and `CREEKDB_CONDA_ROOT` defaults to
+  `~/miniforge3`. Its main packages, at the versions the project is built with:
 
 | Package | Version |
 |---|---|
-| `cuda-nvcc`, `cuda-nvrtc`, `cuda-version` | 12.6 |
+| `cuda-nvcc`, `cuda-nvrtc-dev`, `cuda-version` | 12.6 |
 | `libcudf`, `libcugraph`, `librmm` | 26.10 |
 | `libkvikio`, `libcuvs` | 26.10 |
 | `gcc_linux-64`, `gxx_linux-64` | 13.4 |
@@ -31,9 +32,12 @@ scripts/build.sh                    # everything: the library, the tools and the
 JOBS=6 scripts/build.sh creekdb_shell  # or one target, here the shell
 ```
 
-The script needs no activated environment. It compiles GPU code for `sm_86` only; for another GPU, set
-the architecture, as in `CUDA_ARCH=80 scripts/build.sh`. The build goes to `build/release`, and the
-shell is `build/release/tools/shell/creekdb`. The examples below assume that directory is on your `PATH`.
+The script needs no activated environment. By default it compiles GPU code for `sm_86` only (RTX 30
+series, RTX A4000 to A6000, A10), which is the fastest build and runs on that architecture and newer
+ones. For another GPU, name its architecture, as in `CUDA_ARCH=75 scripts/build.sh` for a T4;
+`CUDA_ARCH=release` builds for everything from `sm_70` on and takes several times as long. The build
+goes to `build/release`, and the shell is `build/release/tools/shell/creekdb`. The examples below
+assume that directory is on your `PATH`.
 
 ## Use the shell
 
@@ -41,8 +45,8 @@ shell is `build/release/tools/shell/creekdb`. The examples below assume that dir
 
 A database is a directory. `creekdb mydb` opens it, creating it if needed; with no path, the database
 is in memory and is gone when the shell exits. By default a database may use 80% of the GPU memory
-that is free when it opens, less 256 MiB, and `--gpu-memory` sets a limit instead (`configuration.md`
-says what the limit covers).
+that is free when it opens, less 256 MiB; `--gpu-memory` sets another limit
+([configuration.md](configuration.md) says what the limit covers).
 
 This example writes two CSV files and a script, then runs the script. A relationship table's file
 starts with the keys of the FROM and TO nodes.
@@ -133,10 +137,10 @@ people
 3
 ```
 
-Other options are `-f <file>` (run a script), `--read-only`, `--gpu-device <n>`, `--host-memory
+Other options include `-f <file>` (run a script), `--read-only`, `--gpu-device <n>`, `--host-memory
 <size>`, `--max-rows <n>`, `--timer`, `--history <file>`, `--log-level <level>` and
-`--upgrade-storage`. `creekdb --help` lists them, and [configuration.md](configuration.md) explains all
-settings. The exit status is 1 if a statement failed.
+`--upgrade-storage`. `creekdb --help` lists them all, and [configuration.md](configuration.md)
+explains every setting. The exit status is 1 if a statement failed.
 
 ## Use it from C++
 

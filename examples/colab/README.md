@@ -1,10 +1,11 @@
-# creekdb on Google Colab (free T4 GPU)
+# CreekDB on Google Colab (free T4 GPU)
 
-The free Colab GPU is an NVIDIA T4 (architecture sm_75, 16 GB). creekdb runs on sm_70 and newer
+The free Colab GPU is an NVIDIA T4 (architecture sm_75, 16 GB). CreekDB runs on sm_70 and newer
 (`docs/platforms.md`), so the same steps work on Colab's paid L4, A100 and H100 runtimes.
 
-The pip wheel is not published yet. `<release-url>` below stands for the GitHub release that will hold
-`creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl` (built by `tools/python/build_wheel.sh`).
+The pip wheel is not published yet, so these cells cannot be run as they are. `<release-url>` below
+stands for the GitHub release that will hold `creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl`;
+until then, `tools/python/build_wheel.sh` builds that wheel on your own machine.
 
 ## What the wheel needs from Colab
 
@@ -14,16 +15,19 @@ The pip wheel is not published yet. `<release-url>` below stands for the GitHub 
 | `manylinux_2_34_x86_64` | glibc 2.34 or newer, x86-64 | Ubuntu 22.04, glibc 2.35 |
 | CUDA runtime 12.6 and NVRTC 12.6, inside the wheel | an NVIDIA driver for CUDA 12 (version 525 or newer) | driver 550 (CUDA 12.4); CUDA 12.x minor version compatibility covers the difference |
 | device code | sm_70 or newer | T4, sm_75: machine code for it is in the library |
-| `libcudf-cu12==26.10.*` and the other RAPIDS 26.10 wheels | pip downloads them (about 1.5 GB) | Colab preinstalls an older `cudf-cu12`; see below |
+| `libcudf-cu12==26.10.*` and the other RAPIDS 26.10 wheels | pip downloads them: 0.9 GB for the engine alone, more with the `graph` extra (libcugraph and the CUDA math libraries it needs) | Colab preinstalls an older `cudf-cu12`; see below |
 
 The driver is older than the CUDA 12.6 the wheel was built with. That works for machine code (cubins), which is
 everything in the library for sm_70 to sm_90. Fused expression kernels are compiled at run time by NVRTC as cubins
 for the device, not PTX, for this reason.
 
-The wheel brings RAPIDS 26.10's libraries. Colab's own `cudf-cu12` is another version: importing it next to
-`creekdb` would load a second libcudf (`creekdb.check_single_libraries()` reports it). For cuDF and cuGraph in Python,
-install the extra `creekdb[rapids]`, which upgrades them to 26.10 (and restart the runtime when pip asks). The
-engine alone, and everything below, needs neither.
+The wheel depends on RAPIDS 26.10's libraries. Colab's own `cudf-cu12` is another version: importing it next to
+`creekdb` would load a second libcudf (`creekdb.check_single_libraries()` reports it). To use cuDF and cuGraph from
+Python as well, install the extra `creekdb[rapids]`, which upgrades them to 26.10 (restart the runtime when pip
+asks). Nothing below needs it.
+
+Graph algorithms such as `CALL wcc` run through a plug-in that needs libcugraph, which the extra `creekdb[graph]`
+installs. Without it the rest of the engine works, and such a call fails with a message that names the extra.
 
 ## Cells
 
@@ -35,9 +39,9 @@ First choose **Runtime → Change runtime type → T4 GPU**. Then:
 ```
 
 ```python
-!pip install "<release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
-# with cuDF / cuGraph interop in Python (to_cudf, to_cugraph):
-# !pip install "creekdb[rapids] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
+!pip install "creekdb[graph] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
+# with cuDF / cuGraph interop in Python as well (to_cudf, to_cugraph):
+# !pip install "creekdb[graph,rapids] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
 ```
 
 ### A small graph
@@ -117,8 +121,8 @@ db.close()
 ## Not tested on a real T4
 
 The T4 path was checked on an RTX A5000 by building the library as PTX for compute_70 only, which forces every
-kernel of creekdb through the oldest code path, and running the GPU test suites. The cells
-above, from `import creekdb` on, ran against that build (2026-12-06, 1 GiB limit) and printed the results shown. The wheel
+CreekDB kernel through the oldest code path, and running the GPU test suites. The cells above, from
+`import creekdb` on, ran against that build (2026-12-06, 1 GiB limit) and printed the results shown. The wheel
 itself has not been installed on Colab: the tags, Python and driver above are read from Colab's release notes and
 user reports, not from a Colab session. On a T4, expect less speed than on newer GPUs (no bfloat16 hardware, slow
 FP64, 64 KiB shared memory per SM) and keep the graph within its 16 GB.

@@ -8,6 +8,10 @@ ABI noted when they change.
 Storage format 5, library version still 0.1.0.
 
 ### Added
+- creek, a PostgreSQL 18 extension (`README.md`): it maps tables as the nodes and relationships of a graph and answers
+  read-only Cypher from SQL, `creek.cypher(graph, query, params)`, on a GPU worker.
+- Restricted connections (`Connection::setRestricted`, `creekdb_connection_set_restricted`): only read-only queries, with
+  no file or network access; see `SECURITY.md`.
 - Secondary indexes and constraints (`docs/cypher.md`): `CREATE INDEX name FOR (n:T) ON (n.a, n.b)`, also on rel properties;
   the planner looks up equality and range predicates in them. `CREATE CONSTRAINT ... REQUIRE n.p IS UNIQUE`, `IS NOT NULL`,
   `REQUIRE CHECK (expression)`, and `NOT NULL`, `UNIQUE`, `CHECK (...)` in `CREATE NODE TABLE` / `CREATE REL TABLE`; checked at
@@ -57,12 +61,11 @@ Storage format 5, library version still 0.1.0.
 
 ### Fixed
 - The items of one `SET` apply in order: `SET n.v = n.v + 1, n.v = n.v * 2` used to keep only the second, and
-  `SET n.a = n.b, n.b = n.a` swapped the two where the reference leaves both with the old `n.b`.
+  `SET n.a = n.b, n.b = n.a` swapped the two; now both end with the old `n.b`, as in Kuzu.
 - `MERGE` over several rows with the same new key: `ON MATCH SET n.c = n.c + 1` on the rows after the first read the
   node as it was before `ON CREATE SET` and wrote NULL. It now reads what `ON CREATE SET` wrote.
-- GPU memory audit: a topology no longer moves between host and device memory
-  under a reader; small blocks of host-overflow memory freed by another thread are no longer reused under a running
-  kernel; an interval join of more than 2^31 - 1 pairs is an error instead of a wrapped size; a CUDA failure while a
+- GPU memory: a topology no longer moves between host and device memory under a reader; small blocks of host-overflow
+  memory freed by another thread are no longer reused under a running kernel; an interval join of more than 2^31 - 1 pairs is an error instead of a wrapped size; a CUDA failure while a
   statement waits to start no longer ends in "Resource deadlock avoided" with later statements waiting for good; after
   a lost GPU context every wait to start and every read of a result ends at once with that reason; `CHECKPOINT` and
   statements whose allocation fails inside libcudf run again alone like other statements out of memory; the thread that

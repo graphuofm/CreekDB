@@ -277,12 +277,13 @@ COPY Account FROM 'log.csv' (HEADER = true, CHANGELOG = true);
 
 ### AS OF SYSTEM TIME
 
-`AS OF SYSTEM TIME t` reads the database as it stood at `t`. `FOR TT AS OF t` is the same. It runs as
-a read-only statement outside explicit transactions.
+`AS OF SYSTEM TIME t` reads the database as it stood at `t`. `FOR TT AS OF t` is the same. A statement
+that reads the past must be read-only and run outside an explicit transaction.
 
-A table without system versioning has no history of its own. In an on-disk database that has a
-system-versioned table, `AS OF` rebuilds it from the log; in an in-memory database it reads its current
-state.
+A table without system versioning has no history of its own. When the database has a system-versioned
+table, `AS OF` still answers for the other tables: an on-disk database rebuilds their state from the
+log, and an in-memory database reads their current state. In a database with no system-versioned
+table, a time in the past is an error.
 
 ```cypher
 MATCH (a:Account) RETURN a.id, a.balance ORDER BY a.id;
@@ -575,8 +576,8 @@ MATCH (a:Account {id: e[1]}), (b:Account {id: e[2]}) CREATE (a)-[:Transfer {ts: 
 ### Choosing a path
 
 `-[e:Transfer* TEMPORAL <kind> ...]->` walks relationships in strictly increasing time. The kind says
-which path counts as best for each end node, and a hop range such as `1..3` can be added. The parts
-can be written in any order.
+which path counts as best for each end node. Its keyword comes right after `TEMPORAL`; the start
+time, a hop range such as `1..3` and the constraints below follow in any order.
 
 | Kind | Finds |
 |---|---|
@@ -589,7 +590,8 @@ can be written in any order.
 | `INTERVAL [DURATION d] FROM t` | The earliest arrival when relationships have valid-time periods |
 
 `ARRIVAL`, `DEPARTURE`, `TRAVEL_TIME`, `WAITS` and `IS_TIME_RESPECTING` read the times of a path
-variable or of `e`.
+variable or of `e`. A kind that keeps one best time per node has only the times it tracks: `WAITS`
+and `IS_TIME_RESPECTING` need `TEMPORAL FROM`, and `EARLIEST` has no `DEPARTURE`.
 
 ```cypher
 MATCH (:Account {id: 0})-[e:Transfer* TEMPORAL EARLIEST FROM 0]->(b)
@@ -684,10 +686,10 @@ paths
 
 ### Constraints
 
-`DEADLINE d` requires arrival by `d`. `WAIT w` limits the time between two steps, so it requires the
-next step within `w` of the last one. `NONSTRICT` allows equal times. `WITHIN w` walks backwards in
-time and looks back at most `w`, on a pattern written against the arrows. `FASTEST`, `SHORTEST` and
-`WSHORTEST` refuse `WAIT` and `WITHIN`, because the pruning they rely on isn't exact there.
+`DEADLINE d` requires arrival by `d`. `WAIT w` requires each step within `w` of the one before.
+`NONSTRICT` allows equal times. `WITHIN w` walks backwards in time and looks back at most `w`, on a
+pattern written against the arrows. `FASTEST`, `SHORTEST` and `WSHORTEST` refuse `WAIT` and `WITHIN`,
+because the pruning they rely on isn't exact there.
 
 ```cypher
 MATCH (:Account {id: 0})-[e:Transfer* TEMPORAL EARLIEST FROM 0 DEADLINE 5]->(b) RETURN b.id, ARRIVAL(e) AS arrival ORDER BY b.id;
@@ -808,8 +810,7 @@ b.id,arrival
 
 ## Batches
 
-Time is the batching axis of this engine: asking at many times, or from many starting points, is one
-execution rather than many.
+Asking at many times, or from many starting points, is one execution rather than many.
 
 ```cypher
 CREATE NODE TABLE Account(id INT64 PRIMARY KEY);

@@ -17,7 +17,7 @@ if(CREEKDB_LIBEDIT_INCLUDE_DIR AND CREEKDB_LIBEDIT_LIBRARY)
     target_include_directories(creekdb_shell_lib PRIVATE ${CREEKDB_LIBEDIT_INCLUDE_DIR})
     target_link_libraries(creekdb_shell_lib PRIVATE ${CREEKDB_LIBEDIT_LIBRARY})
 else()
-    message(WARNING "libedit not found: the shell is built without line editing and history (AP-05)")
+    message(WARNING "libedit not found: the shell is built without line editing and history")
 endif()
 
 add_executable(creekdb_shell main.cpp)

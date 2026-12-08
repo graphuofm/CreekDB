@@ -2,8 +2,8 @@
 # Finds kernels that nvcc 12 can miscompile: a call chain deep enough that ptxas spills its
 # reconvergence tokens (BMOV.32), together with a uniform register updated in place after a call.
 #
-# What goes wrong (a thrust::transform over a chain of about 12 or more __noinline__ functions; see
-# handoff/sanitize.md): lanes of a warp come back from the call apart, each group runs the update
+# What goes wrong (seen in a thrust::transform over a chain of about 12 or more __noinline__
+# functions): lanes of a warp come back from the call apart, each group runs the update
 # of the uniform register again, the kernel's loop counter runs away and it writes past its output
 # (cudaErrorIllegalAddress, or wrong rows before that). The stack is not involved:
 # cudaLimitStackSize changes nothing, the frame is known at compile time and there is no recursion.

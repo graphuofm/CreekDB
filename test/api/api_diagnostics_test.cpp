@@ -252,7 +252,7 @@ TEST_F(ApiIssues, EngineRecordsAndClientsRead) {
     EXPECT_EQ(r->getValue(0, 0).toString(), "cpu_fallback");
     EXPECT_EQ(r->getValue(0, 2).toString(), query);
 
-    // In the file, in the format scripts/issues.sh reads.
+    // In the file, as JSON lines.
     EXPECT_EQ(getIssueLedgerPath(), path);
     const std::string written = fileText(path);
     EXPECT_TRUE(contains(written, "\"kind\":\"cpu_fallback\"")) << written;

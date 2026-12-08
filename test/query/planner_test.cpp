@@ -973,7 +973,7 @@ TEST_F(PlannerTest, RedundantJoinsAreRemoved) {
 }
 
 // PL-60: per-operator placement and device_placement: AUTO answers what needs no row processing
-// on the host, GPU runs everything through GPU operators (SPEC_DECISIONS.md L5); results agree.
+// on the host, GPU runs everything through GPU operators; results agree.
 TEST_F(PlannerTest, DevicePlacement) {
     loadPeople();
     auto plan = q("EXPLAIN RETURN 1 + 1 AS x");

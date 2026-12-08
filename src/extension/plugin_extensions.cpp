@@ -25,10 +25,10 @@ void loadPlugin(ExtensionContext& context, const char* title, const char* needs,
     auto version = reinterpret_cast<VersionFn>(dlsym(handle, "creekdb_extension_version"));
     auto init = reinterpret_cast<InitFn>(dlsym(handle, "creekdb_extension_init"));
     if (version == nullptr || init == nullptr) {
-        throw RuntimeException("LOAD " + name + ": libcreekdb_" + name + ".so is not a creekdb extension.");
+        throw RuntimeException("LOAD " + name + ": libcreekdb_" + name + ".so is not a CreekDB extension.");
     }
     if (std::string(version()) != CREEKDB_VERSION) {
-        throw RuntimeException("LOAD " + name + ": libcreekdb_" + name + ".so was built for creekdb " + version() +
+        throw RuntimeException("LOAD " + name + ": libcreekdb_" + name + ".so was built for CreekDB " + version() +
                                ", this is " + CREEKDB_VERSION + ". Install the plug-in of the same release.");
     }
     init(&context); // the library stays open: what it registered points into it

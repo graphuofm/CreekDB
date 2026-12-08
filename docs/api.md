@@ -23,7 +23,7 @@ shown in [getting-started.md](getting-started.md#use-it-from-c).
 
 | Field | Default | Meaning |
 |---|---|---|
-| `gpuMemoryLimit` | 0 | Device memory the database may allocate; 0 means 80% of what is free at open, less 256 MiB for the CUDA context and kernel modules, which sit outside the limit (see `configuration.md`) |
+| `gpuMemoryLimit` | 0 | Device memory the database may allocate; 0 means 80% of what is free at open, less 256 MiB for the CUDA context and kernel modules, which sit outside the limit (see [configuration.md](configuration.md)) |
 | `hostMemoryLimit` | 0 | Host memory for cached segments and staging buffers; 0 means 25% of physical memory |
 | `gpuCacheLimit` | 0 | Device memory for the column-chunk cache; 0 means half of `gpuMemoryLimit` |
 | `gpuDevice` | 0 | CUDA device ordinal |
@@ -39,7 +39,7 @@ shown in [getting-started.md](getting-started.md#use-it-from-c).
 | `throwOnWalReplayFailure` | true | A corrupt WAL record fails the open; otherwise replay stops there |
 | `enableChecksums` | true | Write and check WAL checksums |
 | `threadQos` | 0 | macOS QoS class of host threads; ignored elsewhere |
-| `upgradeStorage` | false | Open a database of an older storage format for writing by upgrading it in place, which cannot be undone; without it such a database opens only read-only. |
+| `upgradeStorage` | false | Open a database of an older storage format for writing by upgrading it in place, which cannot be undone; without it such a database opens only read-only (see [versioning.md](versioning.md)) |
 
 ### Connection
 
@@ -50,7 +50,7 @@ shown in [getting-started.md](getting-started.md#use-it-from-c).
 | `execute(statement, parameters = {})` | Runs a prepared statement. `Parameters` maps names, without `$`, to `Value`s. |
 | `executeBatch(statement, parameterSets)` | Runs a read-only statement once for all parameter sets on one snapshot. The result starts with an INT64 column `q`, the index of the set. |
 | `setQueryTimeout(ms)` | Limit for later statements; 0 means none. |
-| `setRestricted()`, `isRestricted()` | Restricted mode, one way: from then on the connection runs only read-only queries, with no file access, extension loading, ATTACH, network access, settings or writes (an allow-list, checked before and after binding). Refused inside an open transaction. Used by the creek PostgreSQL extension for `creek.cypher`. |
+| `setRestricted()`, `isRestricted()` | Restricted mode, which cannot be switched off again: from then on the connection runs only read-only queries, with no file access, extension loading, ATTACH, network access, settings or writes (an allow-list, checked before and after binding). Refused inside an open transaction. The creek PostgreSQL extension uses it for `creek.cypher`. |
 | `inTransaction()` | True between `BEGIN TRANSACTION` and its `COMMIT` / `ROLLBACK` on this connection; false again once a failed statement has ended the transaction. |
 | `interrupt()` | Stops the running statement and the async calls queued on the connection, from any thread. |
 | `isRunningOnThisThread()` | True when the calling thread is inside one of this connection's statements (a user function or progress callback). Destroying the connection or its database there is an error. |
@@ -78,6 +78,53 @@ shown in [getting-started.md](getting-started.md#use-it-from-c).
 
 `QueryProgress` has `operatorsFinished` and `operatorsTotal` (0 for statements without a plan, like COPY),
 `rowsProduced` (over all operators, so it grows but is no fraction of anything) and `elapsedMs`.
+
+`Value` holds one cell: `isNull()`, `type()`, `get<T>()` for fixed-width types, `str()` for text,
+`children()` for nested types and graph values, and `toString()`. `Value(int64_t)`, `Value(double)`,
+`Value(bool)` and `Value(std::string)` build parameters; `Value::fixed`, `Value::nested` and
+`Value::null` build the other types. `LogicalType` in `creekdb/types.h` describes a type.
+
+This program shows parameters, several statements in one call, batches and client-side errors:
+
+```cpp
+#include <iostream>
+
+#include "creekdb/creekdb.h"
+
+int main() {
+    creekdb::SystemConfig config;
+    config.gpuMemoryLimit = 1ull << 30;
+    creekdb::Database database("", config);
+    creekdb::Connection connection(&database);
+
+    auto all = connection.query("CREATE NODE TABLE T(id INT64 PRIMARY KEY, x DOUBLE);"
+                                "CREATE (:T {id: 1, x: 0.5}), (:T {id: 2, x: 1.5});"
+                                "MATCH (t:T) RETURN count(*) AS n;");
+    const creekdb::QueryResult* last = all.get();
+    while (last->getNextResult()) {
+        last = last->getNextResult();
+    }
+    std::cout << last->getColumnNames()[0] << " = " << last->toString() << " "
+              << last->getColumnTypes()[0].toString() << "\n";
+
+    auto statement = connection.prepare("MATCH (t:T) WHERE t.id = $id RETURN t.x");
+    auto batch = connection.executeBatch(statement.get(),
+        {{{"id", creekdb::Value(int64_t{2})}}, {{"id", creekdb::Value(int64_t{1})}}});
+    for (uint64_t row = 0; row < batch->getNumRows(); row++) {
+        std::cout << "q" << batch->getValue(row, 0).toString() << ": " << batch->getValue(row, 1).get<double>() << "\n";
+    }
+
+    auto bad = connection.query("RETURN missing");
+    std::cout << bad->isSuccess() << " " << bad->getErrorMessage() << "\n";
+}
+```
+
+```output
+n = 2 INT64
+q0: 1.5
+q1: 0.5
+0 Binder error: Variable missing is not in scope.
+```
 
 ### ConnectionPool
 
@@ -140,8 +187,8 @@ GPU context: `gpuContextLost` and `gpuContextLostReason`.
 
 A fault of a kernel, or of another process on the same GPU, can end the process's CUDA context for good. From then on
 every statement fails at once with "The GPU context of this process was lost (...). Committed data is safe; open the
-database in a new process."; `gpuContextLost()` and `gpuContextLostReason()` (`creekdb/diagnostics.h`) say the same without
-running a statement. Everything acknowledged is in the write-ahead log. What the process can still do:
+database in a new process." `gpuContextLost()` and `gpuContextLostReason()` say the same without running a statement.
+Every commit that was acknowledged is in the write-ahead log. What the process can still do:
 
 - close connections and the database, `exit()`, `_Exit()` or return from `main`: none of them waits for the GPU;
 - join the threads that ran statements. Such a thread ends without the CUDA runtime's per-thread clean-up (which
@@ -156,62 +203,16 @@ It cannot run statements again: restart the process and open the database there.
 
 A child made by `fork()` has the database object but none of its threads, and may not use the GPU. It must not use
 the database. Leave the child with `_exit()` (or `exec`), as for any forked child of a threaded process: `exit()` gets
-past the engine's own exit handlers (it used to wait there for ever), but a library the engine uses (kvikio's thread
-pool) still joins threads the child does not have and ends it with SIGSEGV. A child that destroys its copy of the
-`Database` neither checkpoints nor unlocks the parent's database.
-
-`Value` holds one cell: `isNull()`, `type()`, `get<T>()` for fixed-width types, `str()` for text,
-`children()` for nested types and graph values, and `toString()`. `Value(int64_t)`, `Value(double)`,
-`Value(bool)` and `Value(std::string)` build parameters; `Value::fixed`, `Value::nested` and
-`Value::null` build the other types. `LogicalType` in `creekdb/types.h` describes a type.
-
-This program shows parameters, several statements in one call, batches and client-side errors:
-
-```cpp
-#include <iostream>
-
-#include "creekdb/creekdb.h"
-
-int main() {
-    creekdb::SystemConfig config;
-    config.gpuMemoryLimit = 1ull << 30;
-    creekdb::Database database("", config);
-    creekdb::Connection connection(&database);
-
-    auto all = connection.query("CREATE NODE TABLE T(id INT64 PRIMARY KEY, x DOUBLE);"
-                                "CREATE (:T {id: 1, x: 0.5}), (:T {id: 2, x: 1.5});"
-                                "MATCH (t:T) RETURN count(*) AS n;");
-    const creekdb::QueryResult* last = all.get();
-    while (last->getNextResult()) {
-        last = last->getNextResult();
-    }
-    std::cout << last->getColumnNames()[0] << " = " << last->toString() << " "
-              << last->getColumnTypes()[0].toString() << "\n";
-
-    auto statement = connection.prepare("MATCH (t:T) WHERE t.id = $id RETURN t.x");
-    auto batch = connection.executeBatch(statement.get(),
-        {{{"id", creekdb::Value(int64_t{2})}}, {{"id", creekdb::Value(int64_t{1})}}});
-    for (uint64_t row = 0; row < batch->getNumRows(); row++) {
-        std::cout << "q" << batch->getValue(row, 0).toString() << ": " << batch->getValue(row, 1).get<double>() << "\n";
-    }
-
-    auto bad = connection.query("RETURN missing");
-    std::cout << bad->isSuccess() << " " << bad->getErrorMessage() << "\n";
-}
-```
-
-```output
-n = 2 INT64
-q0: 1.5
-q1: 0.5
-0 Binder error: Variable missing is not in scope.
-```
+past the engine's own exit handlers, but a library the engine uses (kvikio's thread pool) still joins threads the
+child does not have and ends it with SIGSEGV. A child that destroys its copy of the `Database` neither checkpoints
+nor unlocks the parent's database.
 
 ### User-defined functions
 
 Functions belong to the database and aren't persisted. C++ functions run on the host, so their
-arguments and results are copied between the host and the GPU. `createCudaFunction` compiles a `__device__` function with NVRTC and runs it on the GPU, for fixed-width
-types only. `createScalarFunction` infers types from the signature or takes them declared.
+arguments and results are copied between the host and the GPU. `createCudaFunction` compiles a
+`__device__` function with NVRTC and runs it on the GPU, for fixed-width types only.
+`createScalarFunction` infers types from the signature or takes them declared.
 `createVectorizedFunction` takes a batch of `UdfVector`s. `UdfOptions` has `callOnNull` and
 `deterministic`.
 
@@ -537,11 +538,12 @@ every `SystemConfig` field in snake case. It has `close()` and works as a contex
 
 These methods need the library they name, and `import creekdb` needs none of them. Python's cuDF and the engine
 must share one copy of libcudf, so cuDF, cuGraph and torch work with the conda environment `creekdb-py`
-(`CREEKDB_ENV=creekdb-py scripts/build.sh creekdb_python`) or the packages, not with env `creekdb`.
+(`CREEKDB_ENV=creekdb-py scripts/build.sh creekdb_python`) or with a wheel or conda package built from this
+repository, not with the environment `creekdb`.
 `check_single_libraries()` raises if a library is mapped from two files, and `frames.loaded_libraries()`
 lists them. [`tools/python/README.md`](../tools/python/README.md) says what is copied and when.
 
-The examples for these are in [`examples/python`](../examples/python), which `python.examples` runs. The
+Examples of these are in [`examples/python`](../examples/python), which the test `python.examples` runs. The
 tests `python.interop` and `python.graph_export` cover the rest. This page's own test doesn't run them,
 because they need that environment.
 
@@ -592,5 +594,6 @@ In Cypher the same work is done by the table functions `GNN_SAMPLE`, `FEATURE_CH
 
 ## Other languages
 
-Bindings for Node.js, Java, Rust, Go and Swift are in `tools/bindings/<language>`, and `ctest -R '^bindings\.'`
-runs their tests. They are built on the C API.
+Bindings for Node.js, Java, Rust, Go and Swift are in `tools/bindings/<language>`. They are built on the C API.
+`ctest -R '^bindings\.'` builds each one and runs its test; a language whose toolchain is not found (in the conda
+environment `creekdb-bind`, or the one `CREEKDB_BIND_ENV` names) is skipped.

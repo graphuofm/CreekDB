@@ -26,7 +26,7 @@ all qualify; [`docs/platforms.md`](docs/platforms.md) has the details.
 
 ```bash
 conda env create -f conda/environment.yml            # compilers, CUDA and RAPIDS, as environment "creekdb"
-conda create -n creekdb-pg -c conda-forge postgresql  # PostgreSQL 18
+conda create -n creekdb-pg -c conda-forge postgresql=18   # PostgreSQL 18
 CUDA_ARCH=release scripts/build.sh creek             # the extension and the engine
 
 pg/try.sh
@@ -132,8 +132,9 @@ the same rows.
 | PageRank, top 10 | 3.1 | — | — |
 | 1,000 two-hop queries from 16 sessions (queries per second) | 2,333 | 1,137 | 31 |
 
-For a person with one or two friends, plain SQL answers in under 0.1 ms and creek takes 0.3 to 0.9
-ms: when there is little to compute, the trip to the GPU worker costs more than it saves. The
+Where there is almost nothing to compute, plain SQL wins: the direct friends of a person who has
+one or two take plain SQL under 0.1 ms and creek 0.3 ms, because the trip to the GPU worker costs
+more than it saves. The
 queries, every result and the method are in [`benchmark/pg/`](benchmark/pg/README.md) and
 [`benchmark/pg/results/1m_20261207/summary.md`](benchmark/pg/results/1m_20261207/summary.md).
 
@@ -169,8 +170,8 @@ build/release/tools/shell/creekdb mydb
 ```
 
 [`docs/getting-started.md`](docs/getting-started.md) goes from there to a first query,
-[`docs/temporal.md`](docs/temporal.md) covers time, and [`examples/colab/`](examples/colab/) runs
-the engine on a free Colab T4.
+[`docs/temporal.md`](docs/temporal.md) covers time, and [`examples/colab/`](examples/colab/) has the
+steps for a free Colab T4 (they wait for the first published wheel).
 
 ## Reporting problems
 
@@ -186,7 +187,7 @@ query that show the problem, and what you expected instead. Questions and ideas 
 | [`docs/getting-started.md`](docs/getting-started.md) | the engine: build, shell, first queries |
 | [`docs/cypher.md`](docs/cypher.md) | the Cypher the engine understands |
 | [`docs/temporal.md`](docs/temporal.md) | temporal graphs: valid time, queries as of a point in time |
-| [`docs/api.md`](docs/api.md) | C++ and C API |
+| [`docs/api.md`](docs/api.md) | the C++, C and Python APIs and the other bindings |
 | [`docs/configuration.md`](docs/configuration.md) | memory limits and other settings |
 | [`docs/platforms.md`](docs/platforms.md) | supported GPUs, drivers and systems |
 | [`SECURITY.md`](SECURITY.md) | the threat model |

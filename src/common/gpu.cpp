@@ -702,7 +702,7 @@ std::string noGpuMessage(cudaError_t error, const char* visibleDevices) {
         cause = std::string("CUDA cannot use the GPU: ") + cudaGetErrorName(error) + " (" +
                 cudaGetErrorString(error) + ").";
     }
-    return "No usable NVIDIA GPU. creekdb runs on the GPU and has no CPU mode: it needs an NVIDIA GPU of "
+    return "No usable NVIDIA GPU. CreekDB runs on the GPU and has no CPU mode: it needs an NVIDIA GPU of "
            "architecture sm_" +
            std::to_string(CREEKDB_BUILD_MIN_SM) + " or newer with the NVIDIA driver. " + cause;
 }
@@ -712,13 +712,13 @@ std::string unsupportedDeviceMessage(int device, const std::string& name, int ma
     const std::string which = "GPU " + std::to_string(device) + " (" + name + ") has architecture sm_" +
                               std::to_string(major) + std::to_string(minor);
     if (sm < kMinimumSm) {
-        return which + ", but creekdb needs Volta (sm_70) or newer; RAPIDS does not support Pascal or older GPUs.";
+        return which + ", but CreekDB needs Volta (sm_70) or newer; RAPIDS does not support Pascal or older GPUs.";
     }
     // Code built for sm_XY (with its PTX) runs on sm_XY and anything newer.
     if (sm >= buildMinSm) {
         return "";
     }
-    return which + ", but this build of creekdb needs sm_" + std::to_string(buildMinSm) +
+    return which + ", but this build of CreekDB needs sm_" + std::to_string(buildMinSm) +
            " or newer. A build with the default architectures (CMAKE_CUDA_ARCHITECTURES unset, or "
            "scripts/build.sh with CUDA_ARCH=release) runs on sm_70 and newer.";
 }

@@ -630,7 +630,7 @@ void StorageManager::openDirectory() {
     auto& dir = config_.path;
     if (fs::exists(dir) && !fs::is_directory(dir)) {
         throw StorageException("Cannot open " + dir +
-                               ": it is not a creekdb database (a database is a directory).");
+                               ": it is not a CreekDB database (a database is a directory).");
     }
     if (!fs::exists(dir)) {
         if (config_.readOnly) {
@@ -646,7 +646,8 @@ void StorageManager::openDirectory() {
     if (lockFd_ < 0 || ::flock(lockFd_, (config_.readOnly ? LOCK_SH : LOCK_EX) | LOCK_NB) != 0) {
         throw TransactionException(
             "Could not set lock on file " + dir +
-            "/lock: another process holds the database open for writing (TR-06).");
+            "/lock: another process has the database open. Several processes can open a database at the same "
+            "time only if all of them open it read-only.");
     }
     DatabaseHeader header;
     if (fs::exists(dir + "/" + HEADER_FILE)) {
@@ -659,7 +660,7 @@ void StorageManager::openDirectory() {
         for (auto& entry : fs::directory_iterator(dir)) {
             auto name = entry.path().filename().string();
             if (name != "lock" && name != std::string(HEADER_FILE) + ".tmp") {
-                throw StorageException("Cannot open " + dir + ": it is not empty and is not a creekdb "
+                throw StorageException("Cannot open " + dir + ": it is not empty and is not a CreekDB "
                                        "database (no " + HEADER_FILE + ").");
             }
         }

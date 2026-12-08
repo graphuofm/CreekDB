@@ -14,7 +14,7 @@
 //      function is allowed unless it carries the flag, so one that reaches outside the query (files,
 //      network, sequences, session state, process state) must get FN_SIDE_EFFECTS. User functions are
 //      refused, macros are checked through their bodies, qualified names (`ns.f(...)`) are refused.
-//      test/main/restricted_registry_test.cpp pins both lists: adding a function fails it until
+//      test/c_api/restricted_registry_test.cpp pins both lists: adding a function fails it until
 //      someone has looked at the new function and updated the list;
 //   3. after binding, the bound statement is a read-only QUERY (or EXPLAIN / PROFILE of one).
 // Checks 1 and 2 run on the text before binding, because binding itself can reach outside (LOAD FROM

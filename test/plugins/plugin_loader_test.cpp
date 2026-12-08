@@ -165,10 +165,10 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
     open();
     graph();
     const std::string wcc = q("CALL wcc('G') RETURN count(*);");
-    EXPECT_NE(wcc.find("was built for creekdb 0.0.0-other, this is " CREEKDB_VERSION), std::string::npos) << wcc;
+    EXPECT_NE(wcc.find("was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION), std::string::npos) << wcc;
     EXPECT_NE(wcc.find("Install the plug-in of the same release"), std::string::npos) << wcc;
     const std::string load = q("LOAD duckdb;");
-    EXPECT_NE(load.find("libcreekdb_duckdb.so was built for creekdb 0.0.0-other, this is " CREEKDB_VERSION),
+    EXPECT_NE(load.find("libcreekdb_duckdb.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
         std::string::npos) << load;
     // A relative directory is not searched.
     setenv("CREEKDB_PLUGIN_PATH", ".", 1);

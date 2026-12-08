@@ -155,7 +155,7 @@ const void* open(const Plugin& p, const char* what) {
     if (head->abi != CREEKDB_PLUGIN_ABI || head->version == nullptr || std::string(head->version) != CREEKDB_VERSION) {
         const std::string built = head->version ? head->version : "?";
         dlclose(handle);
-        throw RuntimeException(feature + ", but " + path + " was built for creekdb " + built + ", this is " +
+        throw RuntimeException(feature + ", but " + path + " was built for CreekDB " + built + ", this is " +
                                CREEKDB_VERSION + ". Install the plug-in of the same release.");
     }
     return table; // the library stays open

@@ -473,7 +473,7 @@ std::vector<std::optional<check::ResultTable>> referenceAnswers(const ReferenceD
 }
 
 const char* knownReferenceBug(const std::string& query) {
-    // Each was checked by hand on the reference itself (handoff/tsuite.md). The first match names the bug, so the
+    // Each was checked by hand on the reference itself. The first match names the bug, so the
     // broad R18 comes last. A query that matches is not looked at further: a blind spot, but the differences of the
     // run of 2026-11-03 were each looked at through their shrunk form first.
     static const std::vector<std::pair<std::regex, const char*>> bugs = {

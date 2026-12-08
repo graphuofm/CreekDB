@@ -2311,8 +2311,8 @@ BoundCreate Binder::bindCreate(const parser::CreateClause& create, Scope& scope)
                 [&](const auto& p) { return p.first == keyColumn; });
             const auto& key = *t->findProperty(keyColumn);
             if (!hasKey && !key.serial) {
-                throw BinderException("Create node " + n.variable + " expects primary key " + key.name +
-                                      " as input.");
+                throw BinderException("Create node " + (n.variable.empty() ? "" : n.variable + " ") +
+                                      "expects primary key " + key.name + " as input.");
             }
         }
         bound.nodes.push_back(std::move(cn));
@@ -2637,8 +2637,8 @@ BoundMergePattern Binder::bindMergePattern(const parser::MergeClause& merge, Sco
                     [&](const auto& v) { return v.first == keyColumn; });
                 const auto& key = *t.findProperty(keyColumn);
                 if (!hasKey && !key.serial) {
-                    throw BinderException("MERGE node " + n.variable + " expects primary key " + key.name +
-                                          " as input.");
+                    throw BinderException("MERGE node " + (n.variable.empty() ? "" : n.variable + " ") +
+                                          "expects primary key " + key.name + " as input.");
                 }
             }
             bound.nodes.push_back(std::move(cn));
@@ -2774,7 +2774,8 @@ BoundMerge Binder::bindMerge(const parser::MergeClause& merge, Scope& scope) {
                 const bool given = std::any_of(n.properties.begin(), n.properties.end(),
                     [&](const parser::MapEntry& e) { return catalog::Catalog::namesEqual(e.key, key.name); });
                 if (!given && !key.serial) {
-                    throw BinderException("MERGE node " + n.variable + " expects primary key " + key.name + " as input.");
+                    throw BinderException("MERGE node " + (n.variable.empty() ? "" : n.variable + " ") +
+                                          "expects primary key " + key.name + " as input.");
                 }
             }
         }

@@ -1,5 +1,6 @@
 # Regressions found by the differential test against the reference (tools/difftest); one case per
-# fix. Expected rows are what the reference answers, unless SPEC_DECISIONS.md says otherwise.
+# fix. Expected rows are what the reference answers, unless the difference is deliberate
+# (docs/cypher.md lists those; tools/difftest/deliberate.tsv has the rules).
 
 case regex_zero_width_matches
 # extract_all_record of libcudf runs off its output on zero-width matches and poisons the context.

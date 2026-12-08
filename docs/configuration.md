@@ -1,6 +1,6 @@
-# Configuring creekdb
+# Configuring CreekDB
 
-All the ways to configure the engine, in one place. There are four, from the widest to the narrowest:
+All the ways to configure the engine, in one place. There are four:
 
 | What | Where it applies | How |
 |---|---|---|
@@ -9,15 +9,15 @@ All the ways to configure the engine, in one place. There are four, from the wid
 | Process functions | the whole process | `creekdb/diagnostics.h`, `creekdb_set_*` in C |
 | Environment variables | the whole process, read when first needed | the environment of the process |
 
-When two of them say the same thing, the narrower one wins while it applies: `SystemConfig::checkpointThreshold` gives
-the `checkpoint_threshold` setting its first value, `CALL checkpoint_threshold = ...` changes it from then on. A
+When two of them set the same thing, the one applied later wins: `SystemConfig::checkpointThreshold` gives the
+`checkpoint_threshold` setting its first value, and `CALL checkpoint_threshold = ...` changes it from then on. A
 `setLogLevel` call or `CALL log_level` replaces what `CREEKDB_LOG_LEVEL` said.
 
 Names are case-insensitive in `CALL`. Unknown names and values of the wrong type are errors.
 
 ## SystemConfig: per database, when it opens
 
-Some of them act on the process rather than the database: the first database opened in a process picks the GPU, and later
+Some fields act on the process rather than the database: the first database opened in a process picks the GPU, and later
 ones share it. The device memory limit is the process's too: a later database that names a limit changes it for every
 database in the process; one that leaves it at 0 keeps it.
 
@@ -42,8 +42,8 @@ reached too does a statement fail, with an error that names both limits.
 | `forceCheckpointOnClose` | `force_checkpoint_on_close` | | true | checkpoint when the database closes |
 | `throwOnWalReplayFailure` | `throw_on_wal_replay_failure` | | true | a corrupt WAL record fails the open; otherwise replay stops there |
 | `enableChecksums` | `enable_checksums` | | true | write and check WAL checksums |
-| `threadQos` | `thread_qos` | | 0 | macOS QoS class of host threads; ignored on other systems |
-| `upgradeStorage` | `upgrade_storage` | `--upgrade-storage` | false | open a database of an older storage format for writing by upgrading it in place, which cannot be undone; without it such a database opens only read-only. See `versioning.md` |
+| `threadQos` | `thread_qos` | | 0 | macOS QoS class of host threads. It has no effect: CreekDB runs on Linux only |
+| `upgradeStorage` | `upgrade_storage` | `--upgrade-storage` | false | open a database of an older storage format for writing by upgrading it in place, which cannot be undone; without it such a database opens only read-only. See [versioning.md](versioning.md) |
 
 ### What the device memory limit covers
 
@@ -191,13 +191,13 @@ For users:
 |---|---|
 | `CREEKDB_LOG_LEVEL` | trace, debug, info, warn (default), error, off |
 | `CREEKDB_ISSUE_LEDGER` | append issues to this file as JSON lines (`setIssueLedgerPath` takes precedence) |
-| `CREEKDB_LEDGER_DATA` | dataset tag in the issues' `data`, e.g. `tinysnb: ladybug/dataset/tinysnb` |
+| `CREEKDB_LEDGER_DATA` | dataset tag in the issues' `data`, e.g. `tinysnb` |
 | `CREEKDB_LEDGER_SOURCE` | which test or tool an issue in the file came from |
 | `CREEKDB_LEDGER_MAX_MB` | stop appending to the ledger file once it reaches this size; 256 otherwise |
 | `CREEKDB_SLOW_QUERY_LOG_MAX_MB` | size at which the slow-query log moves to `<file>.1`, replacing the older one; 16 otherwise, 0 = no file |
 | `CREEKDB_GPU_IDLE_TRIM_MS` | milliseconds without a running statement after which device memory the process holds but does not use goes back to the driver; 1000 otherwise, 0 = never (the process then keeps up to its limit) |
 | `CUDA_DEVICE_MAX_CONNECTIONS` | hardware queues per CUDA context. The shell sets it to 2 unless it is set already, to start faster; the library keeps the driver's default. Set it higher to run many shell queries at once |
-| `CUDA_MODULE_LOADING` | the usual CUDA meaning. creekdb does not set it: CUDA 12.2 and later load GPU code lazily (`LAZY`) by default, which keeps a process at a few hundred MB of host and device memory. With an older CUDA, or if it is set to `EAGER`, every kernel of libcudf is loaded at start (measured: 5.3 GB host and 1.4 GB device memory instead of 0.7 GB and 0.26 GB); set `CUDA_MODULE_LOADING=LAZY` before the process starts in that case |
+| `CUDA_MODULE_LOADING` | the usual CUDA meaning. CreekDB does not set it: CUDA 12.2 and later load GPU code lazily (`LAZY`) by default, which keeps a process at a few hundred MB of host and device memory. With an older CUDA, or if it is set to `EAGER`, every kernel of libcudf is loaded at start (measured: 5.3 GB host and 1.4 GB device memory instead of 0.7 GB and 0.26 GB); set `CUDA_MODULE_LOADING=LAZY` before the process starts in that case |
 | `CREEKDB_PLUGIN_PATH` | directories (`:` separated) to look for the plug-ins in: `libcreekdb_cugraph.so` (graph algorithms through cuGraph), `libcreekdb_cuvs.so` (vector indexes), `libcreekdb_duckdb.so`, `_sqlite`, `_postgres`, `_httpfs`, `_llm` (connectors). Only absolute directories count. Otherwise the directory of libcreekdb, and in Python also that of the `creekdb_connectors` package installed next to `creekdb`; the working directory is never searched. A missing plug-in, or a missing library it needs, makes the statement that needs it fail with the package to install |
 | `CUDA_VISIBLE_DEVICES` | the usual CUDA meaning; mentioned in the error when it leaves no GPU |
 | `HOME` | home of `~/.creekdb_history`, the extension directory and the httpfs cache |

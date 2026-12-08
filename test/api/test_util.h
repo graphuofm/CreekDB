@@ -16,7 +16,7 @@ namespace apitest {
 
 inline creekdb::SystemConfig config() {
     creekdb::SystemConfig c;
-    c.gpuMemoryLimit = uint64_t{1} << 30; // shared GPU, see DEV.md
+    c.gpuMemoryLimit = uint64_t{1} << 30; // tests stay small: the GPU may be shared
     return c;
 }
 

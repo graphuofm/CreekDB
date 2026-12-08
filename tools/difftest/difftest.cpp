@@ -14,8 +14,8 @@
 //   selfcheck  the reference shell vs the expected rows written in the .test files; checks the
 //              harness itself (statement extraction, output parsing, comparison)
 //
-// Statuses per statement: pass; explained (a difference listed in deliberate.tsv: a decision in
-// SPEC_DECISIONS.md, or a case where the reference is wrong); fail (different rows, or one side
+// Statuses per statement: pass; explained (a difference listed in deliberate.tsv: a deliberate
+// project decision, or a case where the reference is wrong); fail (different rows, or one side
 // failed where the other did not); unsupported (ours failed with a parser or not-implemented error, or could not load the
 // dataset; also any difference after a write that succeeded on one side only: "state
 // diverged"); skip (the harness cannot reproduce the case, e.g. several connections, or the
@@ -96,7 +96,7 @@ struct Options {
 // One line of deliberate.tsv: a known difference that is not a bug. The rule applies when the
 // outcome is of its kind and both regular expressions match.
 struct DeliberateRule {
-    std::string decision; // SPEC_DECISIONS.md number, or REF-WRONG / HARNESS with the note saying why
+    std::string decision; // number of the project decision, or REF-WRONG / HARNESS with the note saying why
     std::string when;     // ref_fails, ours_fails, differ, any
     std::regex file;      // path below test_files
     std::regex statement;

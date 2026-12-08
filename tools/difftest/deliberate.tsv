@@ -1,6 +1,6 @@
 # Differences from the reference that are not bugs. A failing statement matching a rule counts as
 # "explained", not "fail". Keep rules narrow (file and statement) so a new bug cannot hide behind
-# one, and give each a decision number in SPEC_DECISIONS.md. Columns are tab-separated; the regexes
+# one, and give each the number of the project decision it follows. Columns are tab-separated; the regexes
 # are ECMAScript; the statement regex is case-insensitive and searched in the statement as written
 # in the test file. `when`: ref_fails (only the reference fails), ours_fails, differ (different
 # rows), any.

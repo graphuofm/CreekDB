@@ -1,4 +1,4 @@
-# creekdb / AGE / SQL, 1,000,000 edges
+# creek / AGE / SQL, 1,000,000 edges
 
 Graph: 100,000 persons, 1,000,000 knows edges (seed 20261206, out-degree max 31772, median 3).
 Each Q1-Q6/Q8 cell: 2 warm-up runs, then 10 measured runs, client wall time (pgdrv, libpq); median / p99 in ms; per-query timeout 60 s (a timed-out run ends that cell and counts as the timeout value). Q7: 1,000 Q2 statements over 16 sessions.

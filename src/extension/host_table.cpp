@@ -40,7 +40,7 @@ HostTableBuilder::HostTableBuilder(processor::Schema schema, std::vector<Logical
 }
 
 Chunk HostTableBuilder::finish(const std::string& where) {
-    ledger::cpuFallback(where, "rows of an external database are read and converted on the host (guide/09 XT-6x)",
+    ledger::cpuFallback(where, "rows of an external database are read and converted on the host",
                         {{"rows", std::to_string(rows_.size())}});
     Chunk staged = processor::chunkFromRows(staging_, rows_);
     rows_.clear();

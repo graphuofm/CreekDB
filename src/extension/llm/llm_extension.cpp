@@ -98,7 +98,7 @@ std::unique_ptr<cudf::column> createEmbedding(std::vector<Operand>& args, const 
         }
     }
     ledger::cpuFallback("CREATE_EMBEDDING (src/extension/llm/llm_extension.cpp)",
-                        "embeddings come from network calls made on the host (guide/09 XT-50)",
+                        "embeddings come from network calls made on the host",
                         {{"rows", std::to_string(texts.size())}, {"texts", std::to_string(cache.size())},
                          {"provider", options.provider}});
     return extension::floatListsFromHost(rows);

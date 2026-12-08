@@ -50,7 +50,7 @@ std::vector<IssueRecord> recentIssues();
 void clearRecentIssues();
 // Called for each issue as it is recorded, on the thread that found it; keep it short. Empty removes it.
 void setIssueHandler(std::function<void(const IssueRecord&)> handler);
-// Also append issues to this file as JSON lines (the format of scripts/issues.sh). An empty path falls
+// Also append issues to this file as JSON lines, one issue per line. An empty path falls
 // back to CREEKDB_ISSUE_LEDGER; when that is not set either, no file is written.
 void setIssueLedgerPath(const std::string& path);
 std::string getIssueLedgerPath();

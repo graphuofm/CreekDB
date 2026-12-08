@@ -205,13 +205,13 @@ DatabaseHeader DatabaseHeader::read(const std::string& directory) {
     std::vector<char> page(HEADER_BYTES);
     if (!in || !in.read(page.data(), HEADER_BYTES)) {
         throw StorageException("Cannot open " + directory + ": " + path +
-                               " is not a creekdb database header (too short).");
+                               " is not a CreekDB database header (too short).");
     }
     OnDisk h;
     std::memcpy(&h, page.data(), sizeof(h));
     if (std::memcmp(h.magic, MAGIC, sizeof(MAGIC)) != 0) {
         throw StorageException("Cannot open " + directory + ": " + path +
-                               " is not a creekdb database header (bad magic).");
+                               " is not a CreekDB database header (bad magic).");
     }
     uint32_t crc;
     std::memcpy(&crc, page.data() + HEADER_BYTES - 4, 4);
@@ -221,15 +221,15 @@ DatabaseHeader DatabaseHeader::read(const std::string& directory) {
     }
     if (h.storageVersion > STORAGE_VERSION) {
         throw StorageException("Cannot open " + directory + ": it has storage version " +
-                               std::to_string(h.storageVersion) + ", newer than this build of creekdb (" CREEKDB_VERSION
-                               ") reads (up to " + std::to_string(STORAGE_VERSION) + "). Use a newer creekdb.");
+                               std::to_string(h.storageVersion) + ", newer than this build of CreekDB (" CREEKDB_VERSION
+                               ") reads (up to " + std::to_string(STORAGE_VERSION) + "). Use a newer CreekDB.");
     }
     if (h.storageVersion < MIN_STORAGE_VERSION) {
         throw StorageException("Cannot open " + directory + ": it has storage version " +
-                               std::to_string(h.storageVersion) + ", older than this build of creekdb (" CREEKDB_VERSION
+                               std::to_string(h.storageVersion) + ", older than this build of CreekDB (" CREEKDB_VERSION
                                ") reads (" + std::to_string(MIN_STORAGE_VERSION) + " to " +
                                std::to_string(STORAGE_VERSION) +
-                               "). EXPORT DATABASE with an older creekdb and IMPORT DATABASE here.");
+                               "). EXPORT DATABASE with an older CreekDB and IMPORT DATABASE here.");
     }
     if (h.segmentSizeLog2 > 30) {
         // D-11: the same bound StorageManager::open puts on the configured value; row counts of a
@@ -269,11 +269,11 @@ bool upgradeDatabase(const std::string& directory, DatabaseHeader& header, bool 
     const uint32_t found = header.storageVersion;
     if (found < STORAGE_VERSION && !upgradeRequested) {
         throw StorageException("Cannot open " + directory + " for writing: it has storage version " +
-                               std::to_string(found) + ", and this build of creekdb (" CREEKDB_VERSION ") writes version " +
+                               std::to_string(found) + ", and this build of CreekDB (" CREEKDB_VERSION ") writes version " +
                                std::to_string(STORAGE_VERSION) +
                                ". Open it read-only, or upgrade it in place with the option upgradeStorage "
                                "(upgrade_storage in C and Python, --upgrade-storage in the shell). An upgrade cannot "
-                               "be undone: older versions of creekdb cannot open it afterwards.");
+                               "be undone: older versions of CreekDB cannot open it afterwards.");
     }
     for (const auto& step : UPGRADES) {
         if (step.from == header.storageVersion) {

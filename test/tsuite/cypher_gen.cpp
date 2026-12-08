@@ -199,7 +199,7 @@ std::optional<QPtr> CypherGenerator::columnOf(GType type, const Scope& scope) {
     return leaf(pick(options), type, true);
 }
 
-// The reference's CASE WHEN <bool column> gives wrong rows (reference bug R1 in handoff/tsuite.md).
+// The reference's CASE WHEN <bool column> takes the wrong branch (reference bug R1); CASE WHEN x = true is right.
 QPtr CypherGenerator::whenCondition(const Scope& scope, int depth) {
     return node("((\x01) = true)", {expr(GType::BOOL, scope, depth)}, GType::BOOL, true);
 }

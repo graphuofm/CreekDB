@@ -16,7 +16,7 @@ newer), on Linux x86-64. If the command fails or shows no GPU, stop: there is no
 
 ```bash
 conda env create -f conda/environment.yml
-conda create -y -n creekdb-pg -c conda-forge postgresql
+conda create -y -n creekdb-pg -c conda-forge postgresql=18
 CUDA_ARCH=release scripts/build.sh creek     # long: it compiles GPU code for six architectures
 ```
 

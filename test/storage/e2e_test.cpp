@@ -515,7 +515,7 @@ TEST(StorageE2E, TinySnbFullSchema) {
     checkTinySnb(c);
     EXPECT_EQ(run(c, "MATCH (m:movies) RETURN m.name ORDER BY m.length"),
         "Sóló cón tu párejâ\nRoma\nThe 😂😃🧘🏻‍♂️🌍🌦️🍞🚗 movie");
-    // Nanoseconds print in full; the reference cuts them to microseconds (SPEC_DECISIONS.md S5).
+    // Nanoseconds print in full; the reference cuts them to microseconds (a deliberate difference).
     EXPECT_EQ(run(c, "MATCH (m:movies) WHERE m.length = 298 RETURN m.description.hugedata, "
                      "m.description.release_ns"),
         "-15|2011-02-11 16:44:22.1234567");
