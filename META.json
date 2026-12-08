@@ -1,0 +1,52 @@
+{
+   "name": "creek",
+   "abstract": "GPU graph queries (Cypher, paths, graph algorithms) over PostgreSQL tables",
+   "description": "creek maps PostgreSQL tables as nodes and relationships, keeps a copy of the graph on an NVIDIA GPU in a background worker, and answers read-only Cypher queries from SQL: multi-hop patterns, shortest paths, PageRank, communities and components. It needs an NVIDIA GPU (sm_70 or newer) and the CreekDB engine library, which is built from the same repository; see README.md.",
+   "version": "0.1.0",
+   "maintainer": [
+      "Jiacheng Ding",
+      "Xiaofei Zhang"
+   ],
+   "license": "apache_2_0",
+   "provides": {
+      "creek": {
+         "abstract": "GPU graph queries (Cypher) over PostgreSQL tables",
+         "file": "pg/creek--0.1.sql",
+         "docfile": "README.md",
+         "version": "0.1.0"
+      }
+   },
+   "prereqs": {
+      "runtime": {
+         "requires": {
+            "PostgreSQL": "18.0.0"
+         }
+      }
+   },
+   "resources": {
+      "homepage": "https://github.com/graphuofm/CreekDB",
+      "bugtracker": {
+         "web": "https://github.com/graphuofm/CreekDB/issues"
+      },
+      "repository": {
+         "url": "https://github.com/graphuofm/CreekDB.git",
+         "web": "https://github.com/graphuofm/CreekDB",
+         "type": "git"
+      }
+   },
+   "generated_by": "the CreekDB authors",
+   "meta-spec": {
+      "version": "1.0.0",
+      "url": "https://pgxn.org/meta/spec.txt"
+   },
+   "release_status": "testing",
+   "tags": [
+      "graph",
+      "cypher",
+      "gpu",
+      "cuda",
+      "graph algorithms",
+      "shortest path",
+      "pagerank"
+   ]
+}

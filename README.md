@@ -137,6 +137,17 @@ ms: when there is little to compute, the trip to the GPU worker costs more than 
 queries, every result and the method are in [`benchmark/pg/`](benchmark/pg/README.md) and
 [`benchmark/pg/results/1m_20261207/summary.md`](benchmark/pg/results/1m_20261207/summary.md).
 
+## Known limits of 0.1.0
+
+- One GPU worker serves one database of the server (`creek.database`). A refresh or a long query
+  holds up the requests behind it.
+- A crash inside the worker makes PostgreSQL restart all sessions, as a crash of any server process
+  does. Try CreekDB on a server where that is acceptable.
+- After the server or the worker restarts, graphs have to be refreshed again.
+- Privileges are per table: a table with column privileges or row-level security cannot be mapped.
+- Cancelling a statement does not stop its query in the worker; `creek.query_timeout_ms` (default
+  60 s) bounds it.
+
 ## The engine on its own
 
 Without PostgreSQL, the engine is an embedded graph database: a library with a shell and bindings
