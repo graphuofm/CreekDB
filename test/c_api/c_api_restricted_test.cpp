@@ -329,4 +329,116 @@ TEST_F(RestrictedCppTest, BatchWindowSeparatesRestricted) {
     }
 }
 
+// creek's time layer: the read-only temporal constructs and T_* functions run on a restricted connection;
+// what creates or drops state, reads a file or belongs to transaction time stays refused.
+class RestrictedTemporalTest : public RestrictedCppTest {
+protected:
+    void SetUp() override {
+        RestrictedCppTest::SetUp();
+        creekdb::Connection admin(db_.get());
+        for (const char* q : {"CREATE NODE TABLE A(id INT64 PRIMARY KEY)",
+                 "CREATE REL TABLE T(FROM A TO A, vf INT64, vt INT64, VALID TIME (vf, vt), EVENT TIME (vf))",
+                 "UNWIND range(0, 3) AS i CREATE (:A {id: i})",
+                 "UNWIND [[0, 1, 1, 9], [1, 2, 2, NULL], [2, 3, 5, 6], [0, 3, 8, NULL]] AS e "
+                 "MATCH (a:A {id: e[1]}), (b:A {id: e[2]}) CREATE (a)-[:T {vf: e[3], vt: e[4]}]->(b)",
+                 "CALL PROJECT_TEMPORAL_GRAPH('TG', ['A'], ['T'], 'vf')"}) {
+            auto r = admin.query(q);
+            ASSERT_TRUE(r->isSuccess()) << q << ": " << r->getErrorMessage();
+        }
+        std::ofstream(dir_ / "seeds.csv") << "v,t0\n0,0\n";
+    }
+    static std::string rows(creekdb::QueryResult& r) {
+        if (!r.isSuccess()) {
+            return "ERROR " + r.getErrorMessage();
+        }
+        std::string out;
+        for (uint64_t i = 0; i < r.getNumRows(); i++) {
+            for (uint64_t c = 0; c < r.getNumColumns(); c++) {
+                out += r.getValue(i, c).toString() + (c + 1 < r.getNumColumns() ? "," : ";");
+            }
+        }
+        return out;
+    }
+};
+
+TEST_F(RestrictedTemporalTest, ReadOnlyTemporalQueriesRun) {
+    creekdb::Connection open(db_.get());
+    creekdb::Connection c(db_.get());
+    c.setRestricted();
+    for (const char* q : {
+             "MATCH (a)-[k:T]->(b) AT VALID TIME 5 RETURN a.id, b.id ORDER BY a.id, b.id",
+             "MATCH (a)-[k:T]->(b) DURING VALID TIME PERIOD(6, 9) RETURN a.id, b.id ORDER BY a.id, b.id",
+             "SEQUENCED DURING PERIOD(0, 10) MATCH ()-[k:T]->() RETURN count(*) AS n",
+             "MATCH (:A {id: 0})-[e:T* TEMPORAL EARLIEST FROM 0]->(b) RETURN b.id, ARRIVAL(e) ORDER BY b.id",
+             "MATCH (a:A {id: 0}), (b:A) WHERE TEMPORAL_REACHABLE(a, b, 0, 4) RETURN b.id ORDER BY b.id",
+             "CALL T_REACH('TG', seeds := [{v: 0, t0: 0}, {v: 2, t0: 0}]) RETURN q, node.id, arrival, hops ORDER BY q, node.id",
+             "CALL T_EARLIEST('T', seeds := [{v: 0, t0: 0}]) RETURN q, node.id, arrival ORDER BY node.id",
+             "CALL T_SNAPSHOT_WCC('TG', [1, 5, 7]) RETURN t, node.id, group_id ORDER BY t, node.id",
+             "CALL TEMPORAL_DIFF(['A'], ['T'], 1, 7) RETURN kind, key, _diff ORDER BY kind, key",
+             "CALL T_PAGERANK('TG') RETURN node.id ORDER BY node.id",
+             "CALL T_GRAPH_STATS('TG') RETURN direction, edges ORDER BY direction"}) {
+        auto expected = open.query(q);
+        auto got = c.query(q);
+        ASSERT_TRUE(expected->isSuccess()) << q << ": " << expected->getErrorMessage();
+        EXPECT_EQ(rows(*got), rows(*expected)) << q;
+        EXPECT_GT(got->getNumRows(), 0u) << q;
+    }
+    // Seeds from parameters, one by one and as a batch of parameter sets.
+    auto s = c.prepare("CALL T_REACH('TG', seeds := [{v: $v, t0: $t}]) RETURN node.id, arrival ORDER BY node.id");
+    ASSERT_TRUE(s->isSuccess()) << s->getErrorMessage();
+    auto one = c.execute(s.get(), {{"v", creekdb::Value(int64_t{0})}, {"t", creekdb::Value(int64_t{0})}});
+    EXPECT_EQ(rows(*one), "0,0;1,1;2,2;3,5;");
+    auto batch = c.executeBatch(s.get(), {{{"v", creekdb::Value(int64_t{0})}, {"t", creekdb::Value(int64_t{0})}},
+                                             {{"v", creekdb::Value(int64_t{2})}, {"t", creekdb::Value(int64_t{0})}}});
+    EXPECT_EQ(rows(*batch), "0,0,0;0,1,1;0,2,2;0,3,5;1,2,0;1,3,5;");
+}
+
+TEST_F(RestrictedTemporalTest, StateFilesAndTransactionTimeRefused) {
+    const auto file = (dir_ / "seeds.csv").string();
+    creekdb::Connection open(db_.get());
+    // The same text first on an unrestricted connection: its plan must not answer the restricted one.
+    const std::string fromFile = "CALL T_REACH('TG', seeds := '" + file + "') RETURN q, node.id ORDER BY node.id";
+    auto allowed = open.query(fromFile);
+    ASSERT_TRUE(allowed->isSuccess()) << allowed->getErrorMessage();
+    creekdb::Connection c(db_.get());
+    auto prepared = c.prepare("CALL T_REACH('TG', seeds := $s) RETURN q, node.id ORDER BY node.id");
+    ASSERT_TRUE(prepared->isSuccess()) << prepared->getErrorMessage();
+    c.setRestricted();
+    for (const std::string& q : {fromFile, fromFile,
+             std::string("CALL T_EARLIEST('T', seeds := '") + file + "') RETURN q",
+             std::string("CALL T_SHORTEST('TG', '") + file + "') RETURN q",
+             std::string("CALL PROJECT_TEMPORAL_GRAPH('X', ['A'], ['T'], 'vf')"),
+             std::string("CALL DROP_TEMPORAL_GRAPH('TG')"),
+             std::string("CALL CREATE_TEMPORAL_SHORTCUTS('T')"),
+             std::string("CALL DROP_TEMPORAL_SHORTCUTS('T')"),
+             std::string("CALL CHANGES('T', 0, 1) RETURN *"),
+             std::string("CALL T_KERNEL_TRAFFIC('TG', seeds := [{v: 0, t0: 0}]) RETURN *"),
+             std::string("CALL T_TIME_EXPANDED_REACH('TG', seeds := [{v: 0, t0: 0}]) RETURN *"),
+             std::string("CALL T_WALK('TG', seeds := [{v: 0, t0: 0}], length := 2) RETURN *"),
+             std::string("CALL T_SAMPLE_RECENT('TG', seeds := [{v: 0, t0: 9}], fanouts := [2]) RETURN *"),
+             std::string("CALL T_NODE2VEC('TG', seeds := [{v: 0, t0: 0}], length := 2) RETURN *"),
+             std::string("CALL T_NEGATIVE_SAMPLES('TG', seeds := [{v: 0, t0: 0, dst: 1}]) RETURN *"),
+             std::string("CALL T_INFLUENCE('TG', seeds := [{v: 0, t0: 0}], prob := 0.5) RETURN *"),
+             std::string("CALL TEMPORAL.T_REACH('TG', seeds := [{v: 0, t0: 0}]) RETURN *"),
+             std::string("CALL valid_time = 5"),
+             std::string("MATCH (a:A) SET a.id = 9 FOR PORTION OF VALID TIME FROM 1 TO 2"),
+             std::string("CREATE (:A {id: 9}) VALID FROM 3")}) {
+        auto r = c.query(q);
+        EXPECT_TRUE(refusedResult(*r)) << q << " -> " << (r->isSuccess() ? "succeeded" : r->getErrorMessage());
+    }
+    // The file name as a parameter: one execution, and one set of a batch (the other set still answers).
+    EXPECT_TRUE(refusedResult(*c.execute(prepared.get(), {{"s", creekdb::Value(file)}})));
+    const auto seedType = creekdb::LogicalType::structOf({{"v", creekdb::TypeID::INT64}, {"t0", creekdb::TypeID::INT64}});
+    auto seeds = creekdb::Value::nested(creekdb::LogicalType::list(seedType),
+        {creekdb::Value::nested(seedType, {creekdb::Value(int64_t{0}), creekdb::Value(int64_t{0})})});
+    auto batch = c.executeBatch(prepared.get(), {{{"s", seeds}}, {{"s", creekdb::Value(file)}}});
+    ASSERT_EQ(batch->getBatchErrors().size(), 1u) << (batch->isSuccess() ? rows(*batch) : batch->getErrorMessage());
+    EXPECT_NE(batch->getBatchErrors().at(1).find("Restricted connection"), std::string::npos);
+    EXPECT_EQ(rows(*batch), "0,0,0;0,0,1;0,0,2;0,0,3;");
+    // Nothing was created or dropped.
+    EXPECT_EQ(rows(*open.query("CALL T_REACH('TG', seeds := [{v: 0, t0: 0}]) RETURN count(*)")), "4;");
+    EXPECT_FALSE(open.query("CALL T_REACH('X', seeds := [{v: 0, t0: 0}]) RETURN count(*)")->isSuccess());
+    EXPECT_EQ(rows(*open.query("MATCH (a:A) RETURN count(*)")), "4;");
+}
+
 } // namespace

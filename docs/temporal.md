@@ -847,7 +847,7 @@ t,members
 The `T_*` functions take a batch of seeds, a list of structs or the path of a CSV file. The result has
 a column `q`, the index of the seed each row belongs to. The first argument is a relationship table
 with `EVENT TIME`, or a graph made by `PROJECT_TEMPORAL_GRAPH`. Each seed reaches itself, at its own
-`t0` and in 0 hops.
+`t0` and in 0 hops. A restricted connection ([api.md](api.md)) takes the seeds as a list only.
 
 ```cypher
 CALL T_REACH('Transfer', seeds := [{v: 0, t0: 0}, {v: 2, t0: 0}])

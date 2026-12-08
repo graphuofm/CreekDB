@@ -661,6 +661,11 @@ std::string ConnectionImpl::planCacheKey(const std::string& text, std::vector<st
     // The session's USE target (the ATTACH itself, not only its alias), as in the batch key (NEW-2).
     key += std::string("\x1euse=", 5) + use_.alias + '\x1f' + std::to_string(use_.generation) +
            (use_.revoked ? "\x1frevoked" : "");
+    // Binding can depend on the restriction (a T_* call refuses seeds from a file there): a restricted
+    // connection never runs a plan an unrestricted one of the same database bound.
+    if (restricted_) {
+        key += std::string("\x1erestricted", 11);
+    }
     key += '\x1e';
     key += fingerprint_;
     return key;
@@ -682,6 +687,7 @@ processor::TableFunctionContext ConnectionImpl::tableFunctionContext() {
     ctx.graphs = &graphs_;
     ctx.warnings = &warnings_;
     ctx.database = &db_.moduleState();
+    ctx.restricted = restricted_;
     return ctx;
 }
 

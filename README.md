@@ -53,7 +53,8 @@ CREATE EXTENSION creek;
 
 SELECT creek.create_graph('g');
 SELECT creek.add_node_table('g', 'Person', 'public.person', 'id');
-SELECT creek.add_rel_table('g', 'KNOWS', 'public.knows', 'src', 'dst', 'Person', 'Person');
+SELECT creek.add_rel_table('g', 'KNOWS', 'public.knows', 'src', 'dst', 'Person', 'Person',
+                           valid_from => 'since', valid_to => 'until');   -- optional: when a row holds
 SELECT creek.refresh('g');      -- copies the mapped tables to the GPU
 
 SELECT * FROM creek.cypher('g',
@@ -87,6 +88,11 @@ line, on the sample graph: `pg/try.sh < pg/cookbook.sql` runs them all.
 | Which groups belong together? | `CALL louvain('g')`, `wcc`, `scc`, `k_core_decomposition` |
 | Top ten, rank within a group, running totals | `ORDER BY ... LIMIT`, window functions such as `rank() OVER (...)` |
 | Only relationships since a date, or above a weight | conditions on relationship properties in `WHERE` |
+| What did the graph look like on a day? | `MATCH ... AT VALID TIME date($day)`; `current_date()` for today |
+| How did a number change over time? | `SEQUENCED DURING PERIOD(date($from), date($to)) MATCH ...`: one row per period |
+| What changed between two days? | `CALL TEMPORAL_DIFF([], ['KNOWS'], date($a), date($b))` |
+| Following links in time order, whom can X reach, and when? | `CALL T_REACH('g', seeds := [{v: $id, t0: date($from)}])` |
+| How did the graph's shape evolve? | `CALL T_EVOLUTION('g', [dates])`, `T_SNAPSHOT_WCC`, `T_SNAPSHOT_PAGERANK` |
 
 A graph result is a set of rows, so SQL takes over from there. This joins the five highest PageRank
 scores back to the table they came from:
@@ -97,6 +103,13 @@ FROM creek.cypher('g',
        $$ CALL page_rank('g') RETURN node.id AS id, rank ORDER BY rank DESC LIMIT 5 $$) AS r
 JOIN person AS p ON p.id = (r ->> 'id')::bigint;
 ```
+
+**Time.** Map a table with `valid_from` (and `valid_to`, if rows end) and every row carries the
+period in which it holds; the columns can be timestamps, dates or integers, one kind per graph. A
+NULL or `'infinity'` end means "still holds". `AT VALID TIME t` answers on the graph as it was at
+`t`: a relationship counts when it and both its end nodes hold then. A query without a time clause
+sees every row. For paths in time order (`T_REACH`, `T_EARLIEST`, `TEMPORAL` patterns) a
+relationship happens at its `valid_from`.
 
 The language is the engine's full read side, not a subset: variable-length and quantified path
 patterns, subqueries, `UNION`, aggregates, window functions, lists, structs and maps, and about 300
@@ -148,6 +161,9 @@ queries, every result and the method are in [`benchmark/pg/`](benchmark/pg/READM
 - Privileges are per table: a table with column privileges or row-level security cannot be mapped.
 - Cancelling a statement does not stop its query in the worker; `creek.query_timeout_ms` (default
   60 s) bounds it.
+- Time is valid time only: the columns you name. There is no history of the tables themselves; the
+  copy is the tables at the last refresh. Every row of a table mapped with `valid_from` needs a
+  value there, and times in results are UTC.
 
 ## The engine on its own
 
@@ -156,13 +172,12 @@ for C++, C and Python, storing its data in a directory. Besides everything above
 
 - **vector, full-text and hybrid search**, with indexes that follow later writes, in the same query
   as graph patterns;
-- **temporal graphs**: valid time and transaction time on nodes and relationships, the graph as of
-  any moment, and paths that respect time (earliest arrival, fastest, how reachability changes);
-- **more graph analytics**: temporal PageRank, motifs and cycles over time, node embeddings (FastRP,
-  node2vec) and neighbour sampling for graph neural networks;
+- **transaction time** next to valid time: the history of the data itself, `AS OF SYSTEM TIME`;
+- **more graph analytics**: node embeddings (FastRP, node2vec) and neighbour sampling for graph
+  neural networks;
 - **transactions** with a write-ahead log, and loading from CSV, Parquet, JSON and NumPy files.
 
-creek exposes the read-only graph part of this today. Time and vectors are next.
+creek exposes the read-only graph and valid-time parts today. Vector search is next.
 
 ```bash
 scripts/build.sh creekdb_shell

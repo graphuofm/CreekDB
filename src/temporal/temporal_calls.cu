@@ -77,7 +77,7 @@ class Args {
 public:
     Args(std::string fn, const std::vector<Value>& values, const TableFunctionContext& ctx,
         std::vector<std::string> allowed)
-        : fn_(std::move(fn)), deferred_(ctx.deferred) {
+        : fn_(std::move(fn)), deferred_(ctx.deferred), restricted_(ctx.restricted) {
         for (size_t i = 0; i < values.size(); ++i) {
             const std::string name = i < ctx.argNames.size() ? lower(ctx.argNames[i]) : "";
             if (name.empty()) {
@@ -97,6 +97,8 @@ public:
     const std::string& fn() const { return fn_; }
     // Arguments with parameters not known yet (PREPARE): only the schema is needed.
     bool deferred() const { return deferred_; }
+    // The connection is restricted (main/restricted.h): no argument may name a file.
+    bool restricted() const { return restricted_; }
     // Named argument `name`, else positional `pos` (when >= 0), else nullptr.
     const Value* get(const std::string& name, int pos = -1) const {
         if (auto it = named_.find(name); it != named_.end()) {
@@ -175,6 +177,7 @@ public:
 private:
     std::string fn_;
     bool deferred_ = false;
+    bool restricted_ = false;
     std::vector<Value> positional_;
     std::map<std::string, Value> named_;
 };
@@ -283,6 +286,10 @@ SeedSpec parseSeeds(const Args& args, const ResolvedProjection& p, const std::ve
     const std::map<std::string, int64_t>& defaults = {}) {
     const auto& fn = args.fn();
     const Value& given = args.require("seeds", 1);
+    if (given.type().id() == TypeID::STRING && args.restricted()) {
+        // The only way a T_* function reaches outside the database; the value may come from a parameter.
+        throw BinderException("Restricted connection: " + fn + " takes its seeds as a LIST here, not from a file.");
+    }
     const Value list = given.type().id() == TypeID::STRING ? seedsFromFile(given.str(), fn) : given;
     if (list.isNull() || list.type().id() != TypeID::LIST) {
         throw BinderException(fn + ": seeds must be a LIST of STRUCTs or the path of a CSV / Parquet file.");
@@ -1745,6 +1752,28 @@ enum class Batch {
     EACH,  // each set bound and run alone in one operator (random draws keyed by position, per-call counters)
 };
 
+// What a restricted connection may call (main/restricted.h; pinned by test/c_api/restricted_registry_test):
+// functions that read the tables of a rel table or temporal projection and compute on the GPU, nothing
+// else. Their one way out, seeds := 'file', is refused in parseSeeds. Reviewed 2026-12-08 (bind functions
+// here and the kernels they call: no files, network, clock, settings, session, catalog or process state;
+// random draws are counter-based on rng_seed). Left out on purpose:
+//   PROJECT_TEMPORAL_GRAPH, DROP_TEMPORAL_GRAPH      change the database's projections
+//   CREATE_ / DROP_TEMPORAL_SHORTCUTS                write the catalog
+//   CHANGES                                          transaction time (system-versioned tables)
+//   T_KERNEL_TRAFFIC, T_TIME_EXPANDED_REACH          diagnostics / the reference form of T_EARLIEST
+//   T_SAMPLE_RECENT, T_WALK, T_NODE2VEC, T_NEGATIVE_SAMPLES, T_INFLUENCE
+//                                                    sampling for graph learning: pure, but not asked for yet
+//   TEMPORAL.<name>                                  qualified names are refused in restricted mode anyway
+bool restrictedSafeTemporal(std::string_view name) {
+    static const char* const SAFE[] = {"T_KHOP", "T_REACH", "T_REACH_WAIT", "T_EARLIEST", "T_REACH_SERIES",
+        "T_FASTEST", "T_SHORTEST", "T_WSHORTEST", "T_PATHS", "T_COUNT_PATHS", "T_NEW_PATHS", "T_CYCLE",
+        "T_TRIANGLES", "T_MOTIFS", "T_ASOF", "T_DEGREE", "T_COMMON_NEIGHBORS", "T_PAGERANK", "T_CLOSENESS",
+        "T_BETWEENNESS", "T_SNAPSHOT_WCC", "T_SNAPSHOT_SCC", "T_SNAPSHOT_KCORE", "T_SNAPSHOT_PAGERANK",
+        "T_SNAPSHOT_LOUVAIN", "T_EVOLUTION", "T_COMMUNITY_EVOLUTION", "TEMPORAL_DIFF", "T_GRAPH_STATS",
+        "T_VALIDATE"};
+    return std::find_if(std::begin(SAFE), std::end(SAFE), [&](const char* s) { return name == s; }) != std::end(SAFE);
+}
+
 void registerAll() {
     auto add = [](const char* name, size_t maxArgs,
                    std::function<BoundTableFunction(const std::vector<Value>&, const TableFunctionContext&)> bind,
@@ -1755,7 +1784,9 @@ void registerAll() {
         } else if (batch == Batch::EACH) {
             f.bindBatch = processor::batchEachSet(bind);
         }
+        f.restrictedSafe = restrictedSafeTemporal(name);
         processor::registerTableFunction(f);
+        f.restrictedSafe = false;
         f.name = std::string("TEMPORAL.") + name;
         processor::registerTableFunction(std::move(f));
     };

@@ -47,7 +47,8 @@ CONF
 STARTED=1
 PSQL=("$PGBIN/psql" -X -h "$WORK" -U creek -d postgres)
 
-# 2,000 persons and 20,000 "knows" edges, the same every time.
+# 2,000 persons and 20,000 "knows" edges, the same every time. A friendship holds from `since`; a
+# third of them ended (`until`), the rest still hold: the graph's valid time.
 "${PSQL[@]}" -q -v ON_ERROR_STOP=1 >/dev/null <<'SQL' || { tail -n 20 "$WORK/server.log" >&2; exit 1; }
 CREATE EXTENSION creek;
 SELECT setseed(0.42);
@@ -55,12 +56,15 @@ CREATE TABLE person AS
     SELECT id, 'person ' || id AS name, 18 + (random() * 60)::int AS age FROM generate_series(1, 2000) AS id;
 ALTER TABLE person ADD PRIMARY KEY (id);
 CREATE TABLE knows AS
-    SELECT 1 + (random() * 1999)::int AS src, 1 + (random() * 1999)::int AS dst,
-           date '2015-01-01' + (random() * 3650)::int AS since
-    FROM generate_series(1, 20000);
+    SELECT src, dst, since,
+           CASE WHEN (src + dst) % 3 = 0 THEN since + 30 + (src * 7 + dst * 13) % 1500 END AS until
+    FROM (SELECT 1 + (random() * 1999)::int AS src, 1 + (random() * 1999)::int AS dst,
+                 date '2015-01-01' + (random() * 3650)::int AS since
+          FROM generate_series(1, 20000)) AS k;
 SELECT creek.create_graph('g');
 SELECT creek.add_node_table('g', 'Person', 'person', 'id');
-SELECT creek.add_rel_table('g', 'KNOWS', 'knows', 'src', 'dst', 'Person', 'Person');
+SELECT creek.add_rel_table('g', 'KNOWS', 'knows', 'src', 'dst', 'Person', 'Person',
+                           valid_from => 'since', valid_to => 'until');
 SELECT creek.refresh('g');
 SQL
 
@@ -82,6 +86,11 @@ Some queries to paste:
   -- PageRank, top 5
   SELECT * FROM creek.cypher('g',
     $$ CALL page_rank('g') RETURN node.id AS id, rank ORDER BY rank DESC LIMIT 5 $$);
+
+  -- the graph as it was on a day: friendships of person 42 that held then
+  SELECT * FROM creek.cypher('g',
+    $$ MATCH (a:Person)-[k:KNOWS]->(b) AT VALID TIME date($day) WHERE a.id = $id RETURN count(*) AS friends $$,
+    '{"id": 42, "day": "2019-06-30"}');
 
 After changing the tables, run SELECT creek.refresh('g'); to bring the GPU copy up to date.
 \q quits; the server stops and its files are removed.

@@ -37,8 +37,8 @@ The expected answer is one row, `{"n": 2000}`.
 | Call | What it does |
 |---|---|
 | `creek.create_graph(graph)` | creates an empty graph; the caller owns it |
-| `creek.add_node_table(graph, label, table, key_column)` | maps a table as nodes |
-| `creek.add_rel_table(graph, label, table, src_column, dst_column, src_label, dst_label)` | maps a table as relationships between two node labels |
+| `creek.add_node_table(graph, label, table, key_column [, valid_from, valid_to])` | maps a table as nodes; the optional columns give each row's valid time |
+| `creek.add_rel_table(graph, label, table, src_column, dst_column, src_label, dst_label [, valid_from, valid_to])` | maps a table as relationships between two node labels; `valid_from` is also the moment the relationship happens for paths in time order |
 | `creek.refresh(graph)` | copies the mapped tables to the GPU; returns row counts and times as `jsonb` |
 | `creek.cypher(graph, query, params)` | runs a read-only Cypher query; one `jsonb` per result row |
 | `creek.drop_graph(graph)` | removes the graph and frees its GPU memory |
@@ -59,6 +59,12 @@ Use creek when the question is about connections, and let it do the whole questi
 | importance | `CALL page_rank('<graph>') RETURN node, rank` |
 | communities and components | `CALL louvain(...)` (`louvain_id`), `wcc`, `scc` (`group_id`), `k_core_decomposition` (`k_degree`) |
 | rankings and top-n | `ORDER BY ... LIMIT`, `rank() OVER (...)` |
+| the graph at a time | `MATCH ... AT VALID TIME timestamp($t)` (or `date($d)`, an integer, `current_timestamp()`) |
+| the graph at several times, one call | `UNWIND [x IN $ts \| timestamp(x)] AS t MATCH ... AT VALID TIME t RETURN t, ...` |
+| a value as periods over time | `SEQUENCED DURING PERIOD(a, b) MATCH ... RETURN count(*)` (column `_valid`) |
+| what changed between two times | `CALL TEMPORAL_DIFF([node labels], [rel labels], t1, t2)` (`_diff`: 1 new, -1 gone, 0 same) |
+| reachability in time order, earliest arrival | `CALL T_REACH('<graph>', seeds := [{v: $id, t0: timestamp($t)}]) RETURN node, arrival, hops` |
+| shape or communities over time | `CALL T_EVOLUTION('<graph>', [times])`, `T_SNAPSHOT_WCC`, `T_SNAPSHOT_PAGERANK`, `T_COMMUNITY_EVOLUTION` |
 
 `pg/cookbook.sql` holds a tested statement for each row; read it before you write your own. The
 result of `creek.cypher` is a set of rows, so join it with tables in the same SQL statement, as the
@@ -78,6 +84,13 @@ cookbook's statement 13 does.
 - **Errors start with `creek:`.** If the message says the worker restarted or lost its GPU, call
   `creek.refresh(graph)` and run the statement again. Any other error is about the query or the
   mapping, and repeating it will not help.
+- **Time.** `creek.refresh(graph) -> 'time'` says which labels have valid time and whether the
+  temporal projection `'<graph>'` exists; if `temporal_graph` is null, call `T_*` with a rel label
+  instead of the graph name. No time clause means every row, ended or not: ask for now with
+  `AT VALID TIME current_timestamp()`. Pass times as strings wrapped in `timestamp($t)` or
+  `date($d)`; results are UTC. A JSON list of seeds (`seeds := $seeds`) works only when time is an
+  integer; otherwise write the seed inline as in the table. When the graph has several node tables,
+  add `label: 'Person'` to a seed.
 - **Engine documentation.** The Cypher dialect is in `docs/cypher.md`; `EXPLAIN` in front of a query
   returns its plan.
 

@@ -48,6 +48,10 @@ add_test(NAME creek_pg.security
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_pg_security_test.sh" "${PG_bindir}" "${CREEK_OUT}")
 set_tests_properties(creek_pg.security PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS creek_pg
     RESOURCE_LOCK gpu_creek_pg)
+add_test(NAME creek_pg.temporal
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_pg_temporal_test.sh" "${PG_bindir}" "${CREEK_OUT}")
+set_tests_properties(creek_pg.temporal PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS creek_pg
+    RESOURCE_LOCK gpu_creek_pg)
 add_test(NAME creek_pg.cookbook
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_pg_cookbook_test.sh" "${PG_bindir}" "${CMAKE_BINARY_DIR}")
 set_tests_properties(creek_pg.cookbook PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS creek_pg

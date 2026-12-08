@@ -583,10 +583,210 @@ typedef struct TableToLoad
 	char	   *src_label;
 	char	   *dst_label;
 	char	   *relname;		/* for messages */
+	char	   *valid_from;		/* valid time: the column a row holds from; NULL = the table has none */
+	char	   *valid_to;		/* the column it holds until (exclusive); NULL = no end */
+	ColKind		time_kind;		/* of the period the copy keeps: CK_TS, CK_DATE or CK_I64 */
 	int			ncols;
-	Column	   *cols;			/* rel: source, target, then the properties */
+	Column	   *cols;			/* rel: source, target, then the properties; with valid time, the
+								 * period in CREEK_VALID_FROM / CREEK_VALID_TO comes last */
 	int64		rows;
 } TableToLoad;
+
+/*
+ * Valid time. A table mapped with valid_from gets two more properties in the GPU copy, the same
+ * names and one type in every table of a graph, declared VALID TIME (and EVENT TIME on rel tables):
+ *   _valid_from  the valid_from column: timestamptz / timestamp -> TIMESTAMP (UTC), date -> DATE,
+ *                bigint / integer / smallint -> INT64. Never NULL (a NULL fails the refresh): the
+ *                engine treats a NULL start differently in different query shapes.
+ *   _valid_to    the valid_to column; NULL for no column, a NULL value or 'infinity' (still valid);
+ *                a value before _valid_from is stored as _valid_from (an empty period: in no snapshot,
+ *                as the comparison valid_from <= t AND t < valid_to says).
+ * The mapped columns themselves stay properties under their own names and types, as before. One pair
+ * of names lets a pattern over several tables take a time clause (the engine needs equal names there)
+ * and one temporal projection cover every rel table.
+ */
+#define CREEK_VALID_FROM "_valid_from"
+#define CREEK_VALID_TO "_valid_to"
+
+/* The kind of period a valid-time column gives (CK_TS, CK_DATE, CK_I64); ERROR for other types. */
+static ColKind
+time_kind_of(const TableToLoad *t, const char *column, Oid typid, int32 typmod)
+{
+	int			precision,
+				scale;
+
+	switch (kind_of(typid, typmod, &precision, &scale))
+	{
+		case CK_TS:
+		case CK_TSTZ:
+			return CK_TS;
+		case CK_DATE:
+			return CK_DATE;
+		case CK_I16:
+		case CK_I32:
+		case CK_I64:
+			return CK_I64;
+		default:
+			break;
+	}
+	ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH),
+					errmsg("creek: column %s of %s is %s, which cannot hold a valid time", column, t->relname,
+						   format_type_be(typid)),
+					errhint("Valid-time columns are timestamptz, timestamp, date, bigint, integer or smallint.")));
+	return CK_OTHER;			/* not reached */
+}
+
+static const char *
+time_kind_name(ColKind k)
+{
+	return k == CK_TS ? "timestamp" : k == CK_DATE ? "date" : "integer";
+}
+
+/*
+ * Checks the valid-time declarations of a graph's tables against the tables as they are now (the
+ * mapping checked them when it was made; columns can have changed since) and sets time_kind. Returns
+ * whether the graph uses time. Needs the tables locked.
+ */
+static bool
+resolve_valid_time(List *tables, const char *graph)
+{
+	ListCell   *lc;
+	TableToLoad *first = NULL;
+
+	foreach(lc, tables)
+	{
+		TableToLoad *t = lfirst(lc);
+		Relation	rel;
+		TupleDesc	desc;
+		ColKind		kinds[2];
+		const char *columns[2] = {t->valid_from, t->valid_to};
+
+		if (!t->valid_from)
+		{
+			if (t->valid_to)
+				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+								errmsg("creek: table %s is mapped with valid_to but no valid_from", t->relname)));
+			continue;
+		}
+		if (t->valid_to && strcmp(t->valid_from, t->valid_to) == 0)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+							errmsg("creek: valid_from and valid_to of table %s are the same column", t->relname)));
+		rel = relation_open(t->relid, AccessShareLock);
+		desc = RelationGetDescr(rel);
+		for (int k = 0; k < 2; k++)
+		{
+			bool		found = false;
+
+			if (!columns[k])
+				continue;
+			for (int i = 0; i < desc->natts && !found; i++)
+			{
+				Form_pg_attribute att = TupleDescAttr(desc, i);
+
+				if (att->attisdropped || strcmp(NameStr(att->attname), columns[k]) != 0)
+					continue;
+				kinds[k] = time_kind_of(t, columns[k], att->atttypid, att->atttypmod);
+				found = true;
+			}
+			if (!found)
+				ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
+								errmsg("creek: table %s has no column %s (its valid-time column)", t->relname, columns[k])));
+		}
+		relation_close(rel, NoLock);
+		if (t->valid_to && kinds[1] != kinds[0])
+			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH),
+							errmsg("creek: in table %s valid_from (%s) is a %s and valid_to (%s) is a %s", t->relname,
+								   t->valid_from, time_kind_name(kinds[0]), t->valid_to, time_kind_name(kinds[1]))));
+		t->time_kind = kinds[0];
+		if (first && first->time_kind != t->time_kind)
+			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH),
+							errmsg("creek: graph \"%s\" mixes kinds of valid time: %s of %s is a %s, %s of %s is a %s", graph,
+								   first->valid_from, first->relname, time_kind_name(first->time_kind),
+								   t->valid_from, t->relname, time_kind_name(t->time_kind)),
+							errhint("All valid-time columns of a graph are timestamps, or dates, or integers.")));
+		if (!first)
+			first = t;
+	}
+	if (!first)
+		return false;
+	/* The period's two property names must be free in every table of the graph. */
+	foreach(lc, tables)
+	{
+		TableToLoad *t = lfirst(lc);
+
+		if (get_attnum(t->relid, CREEK_VALID_FROM) != InvalidAttrNumber ||
+			get_attnum(t->relid, CREEK_VALID_TO) != InvalidAttrNumber)
+			ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN),
+							errmsg("creek: table %s has a column named %s or %s; a graph with valid time keeps those names for itself",
+								   t->relname, CREEK_VALID_FROM, CREEK_VALID_TO)));
+	}
+	return true;
+}
+
+/* A valid-time value as the period stores it: microseconds since 1970 (CK_TS), days since 1970
+ * (CK_DATE) or the integer. *infinite: +1 / -1 for 'infinity' / '-infinity' (then no value). */
+static int64
+time_value(const Column *c, Datum d, int *infinite)
+{
+	*infinite = 0;
+	switch (c->kind)
+	{
+		case CK_TS:
+		case CK_TSTZ:
+			{
+				Timestamp	ts = DatumGetTimestamp(d);
+
+				if (TIMESTAMP_NOT_FINITE(ts))
+				{
+					*infinite = TIMESTAMP_IS_NOEND(ts) ? 1 : -1;
+					return 0;
+				}
+				return unix_micros(c, ts);
+			}
+		case CK_DATE:
+			{
+				DateADT		date = DatumGetDateADT(d);
+
+				if (DATE_NOT_FINITE(date))
+				{
+					*infinite = DATE_IS_NOEND(date) ? 1 : -1;
+					return 0;
+				}
+				return (int64) date + (POSTGRES_EPOCH_JDATE - UNIX_EPOCH_JDATE);
+			}
+		case CK_I16:
+			return DatumGetInt16(d);
+		case CK_I32:
+			return DatumGetInt32(d);
+		case CK_I64:
+			return DatumGetInt64(d);
+		default:
+			elog(ERROR, "creek: column %s is not a valid-time column", c->name);
+	}
+	return 0;
+}
+
+/* Appends to a period column (CK_TS, CK_I64: 8 bytes; CK_DATE: 4). */
+static void
+period_append(Column *c, int64 value, bool isnull)
+{
+	uint8		v = isnull ? 0 : 1;
+
+	buf_append(&c->valid, &v, 1);
+	if (isnull)
+	{
+		c->nulls++;
+		value = 0;
+	}
+	if (c->kind == CK_DATE)
+	{
+		int32		x = (int32) value;
+
+		buf_append(&c->data, &x, sizeof(x));
+	}
+	else
+		buf_append(&c->data, &value, sizeof(value));
+}
 
 static char *
 backquote(const char *ident)
@@ -628,6 +828,9 @@ read_table(TableToLoad *t, MemoryContext keep)
 	Relation	rel;
 	TupleDesc	desc;
 	TupleDesc	result;
+	int			from_at = -1,	/* the valid-time columns among the n read */
+				to_at = -1;
+	int			total;			/* n, plus the period's two columns */
 
 	rel = relation_open(t->relid, AccessShareLock);
 	if (rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_PARTITIONED_TABLE)
@@ -681,8 +884,9 @@ read_table(TableToLoad *t, MemoryContext keep)
 	result = portal->tupDesc;
 	if (result->natts != n)
 		elog(ERROR, "creek: reading %s returned %d columns, expected %d", t->relname, result->natts, n);
-	t->ncols = n;
-	t->cols = MemoryContextAllocZero(keep, sizeof(Column) * n);
+	total = n + (t->valid_from ? 2 : 0);
+	t->ncols = total;
+	t->cols = MemoryContextAllocZero(keep, sizeof(Column) * total);
 	for (int i = 0; i < n; i++)
 	{
 		Column	   *c = &t->cols[i];
@@ -698,6 +902,24 @@ read_table(TableToLoad *t, MemoryContext keep)
 			getTypeOutputInfo(att->atttypid, &outfn, &varlena);
 			fmgr_info_cxt(outfn, &c->out, keep);
 		}
+		/* The types are those resolve_valid_time saw: the table has been locked since. */
+		if (t->valid_from && strcmp(names[i], t->valid_from) == 0)
+			from_at = i;
+		if (t->valid_to && strcmp(names[i], t->valid_to) == 0)
+			to_at = i;
+		if ((i == from_at || i == to_at) &&
+			time_kind_of(t, names[i], att->atttypid, att->atttypmod) != t->time_kind)
+			elog(ERROR, "creek: valid-time column %s of %s changed its type during the refresh", names[i], t->relname);
+	}
+	if (t->valid_from)
+	{
+		if (from_at < 0 || (t->valid_to && to_at < 0))
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
+							errmsg("creek: table %s lacks a mapped valid-time column", t->relname)));
+		t->cols[n].name = MemoryContextStrdup(keep, CREEK_VALID_FROM);
+		t->cols[n].kind = t->time_kind;
+		t->cols[n + 1].name = MemoryContextStrdup(keep, CREEK_VALID_TO);
+		t->cols[n + 1].kind = t->time_kind;
 	}
 
 	values = palloc(sizeof(Datum) * n);
@@ -714,6 +936,37 @@ read_table(TableToLoad *t, MemoryContext keep)
 			MemoryContext old = MemoryContextSwitchTo(batch);
 
 			heap_deform_tuple(SPI_tuptable->vals[r], SPI_tuptable->tupdesc, values, nulls);
+			if (from_at >= 0)
+			{
+				int			infinite = 0;
+				int64		from,
+							to = 0;
+				bool		open_end = true;
+
+				if (nulls[from_at])
+					ereport(ERROR, (errcode(ERRCODE_NOT_NULL_VIOLATION),
+									errmsg("creek: column %s of %s is NULL in a row; a valid_from column needs a value in every row",
+										   t->valid_from, t->relname),
+									errhint("Give those rows a start, or map the table without valid time.")));
+				from = time_value(&t->cols[from_at], values[from_at], &infinite);
+				if (infinite)
+					ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+									errmsg("creek: column %s of %s holds an infinite value; a valid_from column needs a finite value in every row",
+										   t->valid_from, t->relname)));
+				if (to_at >= 0 && !nulls[to_at])
+				{
+					to = time_value(&t->cols[to_at], values[to_at], &infinite);
+					if (infinite)
+						nulls[to_at] = true;	/* the engine has no infinite value: the property reads NULL */
+					if (infinite < 0)
+						to = from;		/* '-infinity': ended before it began, an empty period */
+					open_end = infinite > 0;	/* 'infinity': no end */
+				}
+				if (!open_end && to < from)
+					to = from;
+				period_append(&t->cols[n], from, false);
+				period_append(&t->cols[n + 1], to, open_end);
+			}
 			for (int i = 0; i < n; i++)
 				column_append(&t->cols[i], values[i], nulls[i]);
 			MemoryContextSwitchTo(old);
@@ -748,6 +1001,13 @@ load_into_engine(CreekGraphDb *db, TableToLoad *t)
 						 creekdb_type_of(&t->cols[i]));
 	if (!t->is_rel)
 		appendStringInfo(&ddl, ", PRIMARY KEY(%s)", backquote(t->key));
+	if (t->valid_from)
+	{
+		appendStringInfo(&ddl, ", VALID TIME (%s, %s)", backquote(CREEK_VALID_FROM), backquote(CREEK_VALID_TO));
+		/* the start is also the moment a relationship happens, for time-respecting paths */
+		if (t->is_rel)
+			appendStringInfo(&ddl, ", EVENT TIME (%s)", backquote(CREEK_VALID_FROM));
+	}
 	appendStringInfoChar(&ddl, ')');
 	if (!creek_engine_exec(db, ddl.data, &error))
 		engine_failed(ddl.data, error);
@@ -868,14 +1128,72 @@ projection_statement(const char *graph, List *tables)
 	return q.data;
 }
 
+/*
+ * PROJECT_TEMPORAL_GRAPH('<graph>', [their end node tables], [rel tables with valid time], '_valid_from'):
+ * the graph the T_* functions walk in time order, each relationship at its valid_from. Temporal
+ * projections belong to the engine database (one per graph here), so the loading connection defines it
+ * and the restricted one, which can neither define nor drop one, reads it. NULL when no rel table has
+ * valid time.
+ */
+static char *
+temporal_projection_statement(const char *graph, List *tables)
+{
+	StringInfoData q;
+	StringInfoData rels;
+	ListCell   *lc;
+	ListCell   *lc2;
+	bool		first = true;
+
+	initStringInfo(&rels);
+	foreach(lc, tables)
+	{
+		TableToLoad *t = lfirst(lc);
+
+		if (!t->is_rel || !t->valid_from)
+			continue;
+		appendStringInfo(&rels, "%s%s", rels.len ? ", " : "", string_literal(t->label));
+	}
+	if (rels.len == 0)
+		return NULL;
+	initStringInfo(&q);
+	appendStringInfo(&q, "CALL PROJECT_TEMPORAL_GRAPH(%s, [", string_literal(graph));
+	foreach(lc, tables)
+	{
+		TableToLoad *n = lfirst(lc);
+		bool		used = false;
+
+		if (n->is_rel)
+			continue;
+		foreach(lc2, tables)
+		{
+			TableToLoad *r = lfirst(lc2);
+
+			if (r->is_rel && r->valid_from &&
+				(strcmp(r->src_label, n->label) == 0 || strcmp(r->dst_label, n->label) == 0))
+				used = true;
+		}
+		if (!used)
+			continue;
+		appendStringInfo(&q, "%s%s", first ? "" : ", ", string_literal(n->label));
+		first = false;
+	}
+	appendStringInfo(&q, "], [%s], %s)", rels.data, string_literal(CREEK_VALID_FROM));
+	return q.data;
+}
+
+/* *temporal_note: why the graph has no temporal projection although rel tables have valid time (the
+ * engine refuses one over node or rel tables whose properties of one name differ in type); NULL
+ * otherwise. The graph is served either way: only T_*('<graph>', ...) is missing then. */
 static CreekGraphDb *
-build_graph_db(const char *graph, List *tables, MemoryContext work, ErrorData **err)
+build_graph_db(const char *graph, List *tables, MemoryContext work, ErrorData **err, char **temporal_note)
 {
 	CreekGraphDb *volatile db = NULL;
 
+	*temporal_note = NULL;
 	PG_TRY();
 	{
 		char	   *error = NULL;
+		char	   *temporal = temporal_projection_statement(graph, tables);
 		ListCell   *lc;
 
 		db = creek_engine_open_graph((uint64) creek_gpu_memory_mb << 20, (uint64) creek_host_memory_mb << 20,
@@ -885,6 +1203,13 @@ build_graph_db(const char *graph, List *tables, MemoryContext work, ErrorData **
 		/* node tables first (ORDER BY is_rel) */
 		foreach(lc, tables)
 			load_into_engine(db, lfirst(lc));
+		if (temporal && !creek_engine_exec(db, temporal, &error))
+		{
+			if (creek_engine_error_is_fatal(error) || looks_like_out_of_memory(error))
+				engine_failed("projecting the graph for the temporal functions", error);
+			*temporal_note = MemoryContextStrdup(work, error);
+			error = NULL;
+		}
 		if (!creek_engine_finish(db, projection_statement(graph, tables), &error))
 			engine_failed("projecting the graph for the algorithms", error);
 	}
@@ -935,6 +1260,8 @@ do_refresh(const char *graph, Oid roleid)
 		int			nrelids = 0;
 		int64		generation = 0;
 		Oid			owner = InvalidOid;
+		bool		uses_time;
+		char	   *temporal_note = NULL;
 
 		if (engine_error)
 			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s", engine_error)));
@@ -971,9 +1298,11 @@ do_refresh(const char *graph, Oid roleid)
 		}
 
 		if (SPI_execute_with_args("SELECT false, label, relid::pg_catalog.oid, key_column::pg_catalog.text, NULL, NULL, NULL, "
-								  "relid::pg_catalog.text FROM creek.node_tables WHERE graph OPERATOR(pg_catalog.=) $1 "
+								  "relid::pg_catalog.text, valid_from::pg_catalog.text, valid_to::pg_catalog.text "
+								  "FROM creek.node_tables WHERE graph OPERATOR(pg_catalog.=) $1 "
 								  "UNION ALL SELECT true, label, relid::pg_catalog.oid, src_column::pg_catalog.text, "
-								  "dst_column::pg_catalog.text, src_label, dst_label, relid::pg_catalog.text "
+								  "dst_column::pg_catalog.text, src_label, dst_label, relid::pg_catalog.text, "
+								  "valid_from::pg_catalog.text, valid_to::pg_catalog.text "
 								  "FROM creek.rel_tables WHERE graph OPERATOR(pg_catalog.=) $1 "
 								  "ORDER BY 1, 2", 1, argtypes, args, NULL, true, 0) != SPI_OK_SELECT)
 			elog(ERROR, "creek: reading the graph catalog failed");
@@ -996,6 +1325,10 @@ do_refresh(const char *graph, Oid roleid)
 				t->src_label = MemoryContextStrdup(work, spi_text(i, 6));
 				t->dst_label = MemoryContextStrdup(work, spi_text(i, 7));
 			}
+			if (spi_text(i, 9))
+				t->valid_from = MemoryContextStrdup(work, spi_text(i, 9));
+			if (spi_text(i, 10))
+				t->valid_to = MemoryContextStrdup(work, spi_text(i, 10));
 			tables = lappend(tables, t);
 			MemoryContextSwitchTo(spi);
 			t->relname = MemoryContextStrdup(work, spi_text(i, 8));
@@ -1017,6 +1350,7 @@ do_refresh(const char *graph, Oid roleid)
 			LockRelationOid(relid, ShareUpdateExclusiveLock);
 			creek_check_members(relid, graph, ShareUpdateExclusiveLock);
 		}
+		uses_time = resolve_valid_time(tables, graph);
 		foreach(lc, tables)
 			read_table(lfirst(lc), work);
 		SPI_finish();
@@ -1036,14 +1370,14 @@ do_refresh(const char *graph, Oid roleid)
 				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 								errmsg("the worker holds %d graphs already", CREEK_MAX_GRAPHS)));
 		}
-		db = build_graph_db(graph, tables, work, &err);
+		db = build_graph_db(graph, tables, work, &err, &temporal_note);
 		if (!db && slot->db && !exit_after_reply && looks_like_out_of_memory(err->message))
 		{
 			ereport(LOG, (errmsg("creek worker: refreshing graph \"%s\" ran out of memory beside its old copy; "
 								 "dropping the old copy and trying again", graph)));
 			unload_slot(slot);
 			err = NULL;
-			db = build_graph_db(graph, tables, work, &err);
+			db = build_graph_db(graph, tables, work, &err, &temporal_note);
 			if (!db)
 				ereport(ERROR, (errcode(err->sqlerrcode), errmsg("%s", err->message),
 								errdetail("The old copy was dropped to make room, so graph \"%s\" is not loaded now.", graph),
@@ -1085,7 +1419,48 @@ do_refresh(const char *graph, Oid roleid)
 			appendStringInfo(&stats, ":%lld", (long long) t->rows);
 			firstitem = false;
 		}
-		appendStringInfo(&stats, "},\"read_ms\":%.3f,\"load_ms\":%.3f,\"total_ms\":%.3f}",
+		appendStringInfoChar(&stats, '}');
+		if (uses_time)
+		{
+			/* "time": the tables with valid time, [valid_from, valid_to] each, and the temporal projection. */
+			bool		projected = false;
+			ColKind		kind = CK_I64;
+
+			appendStringInfoString(&stats, ",\"time\":{\"tables\":{");
+			firstitem = true;
+			foreach(lc, tables)
+			{
+				TableToLoad *t = lfirst(lc);
+
+				if (!t->valid_from)
+					continue;
+				kind = t->time_kind;
+				projected = projected || t->is_rel;
+				appendStringInfoString(&stats, firstitem ? "" : ",");
+				escape_json(&stats, t->label);
+				appendStringInfoString(&stats, ":[");
+				escape_json(&stats, t->valid_from);
+				appendStringInfoChar(&stats, ',');
+				if (t->valid_to)
+					escape_json(&stats, t->valid_to);
+				else
+					appendStringInfoString(&stats, "null");
+				appendStringInfoChar(&stats, ']');
+				firstitem = false;
+			}
+			appendStringInfo(&stats, "},\"kind\":\"%s\",\"temporal_graph\":", time_kind_name(kind));
+			if (projected && !temporal_note)
+				escape_json(&stats, graph);
+			else
+				appendStringInfoString(&stats, "null");
+			if (temporal_note)
+			{
+				appendStringInfoString(&stats, ",\"temporal_graph_error\":");
+				escape_json(&stats, temporal_note);
+			}
+			appendStringInfoChar(&stats, '}');
+		}
+		appendStringInfo(&stats, ",\"read_ms\":%.3f,\"load_ms\":%.3f,\"total_ms\":%.3f}",
 						 t_read - t0, t_load - t_read, t_load - t0);
 
 		unload_slot(slot);

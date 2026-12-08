@@ -95,6 +95,10 @@ struct TableFunctionContext {
     // The database's module state (graph hook: FTS / vector index caches); nullptr outside a
     // database.
     DatabaseState* database = nullptr;
+    // The connection is restricted (main/restricted.h). A restrictedSafe function whose arguments can
+    // name a file (T_* seeds := 'file.csv') must refuse that form here: an argument can be a parameter,
+    // which the check of the statement's text does not see.
+    bool restricted = false;
 };
 
 // A table function after binding: its output columns and how to produce them. produce() runs at

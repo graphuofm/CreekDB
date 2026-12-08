@@ -9,7 +9,9 @@
 //      where the parser starts a statement or clause (Statement::clauseStarts; nested subqueries and
 //      macro bodies included). A name spelled like one of them (`RETURN 1 AS use`) is fine;
 //   2. every table function it calls is marked TableFunction::restrictedSafe — an ALLOW-list, false by
-//      default (graph algorithms over projected graphs, the catalog listings of this database);
+//      default (graph algorithms over projected graphs, the catalog listings of this database, the
+//      read-only temporal functions T_* over a rel table or temporal projection: those take their
+//      seeds as a list only, TableFunctionContext::restricted refuses seeds := 'file' at bind time);
 //      every scalar function it calls is a built-in without FN_SIDE_EFFECTS — a DENY-list: a new scalar
 //      function is allowed unless it carries the flag, so one that reaches outside the query (files,
 //      network, sequences, session state, process state) must get FN_SIDE_EFFECTS. User functions are
