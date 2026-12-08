@@ -1,0 +1,109 @@
+# AP-18: conda package. Local builds use this checkout (conda/build.sh); for conda-forge the source
+# becomes a release tarball with its checksum. Nothing is submitted anywhere.
+{% set version = "0.1.0" %}
+{% set rapids = "26.10" %}
+
+package:
+  name: creekdb
+  version: {{ version }}
+
+source:
+  # The checkout's committed state, without its build directories.
+  git_url: ../..
+
+build:
+  number: 0
+  skip: true  # [not linux]
+  # The GPU code targets sm_70 to sm_90 plus compute_90 PTX, the project default (guide D10).
+  string: cuda12_py{{ CONDA_PY }}_{{ PKG_BUILDNUM }}
+  ignore_run_exports_from:
+    - cuda-nvcc
+  # The connectors' client libraries are needed only by their plug-ins (LOAD duckdb, sqlite, postgres,
+  # httpfs, llm), cuGraph and cuVS only by theirs: whatever adds them as run dependencies (libduckdb-devel's
+  # run_export of libduckdb, the host packages' own), they are only run_constrained below.
+  ignore_run_exports:
+    - libduckdb
+    - libduckdb-devel
+    - libpq
+    - libcurl
+    - libsqlite
+    - libcugraph
+    - libcuvs
+  rpaths:
+    - lib/
+  missing_dso_whitelist:
+    - "**/libcuda.so*"
+
+requirements:
+  build:
+    - {{ compiler('c') }}
+    - {{ compiler('cxx') }}
+    - {{ stdlib('c') }}
+    - sysroot_linux-64 2.34
+    - cuda-nvcc 12.6.*
+    - cmake >=3.26
+    - ninja
+  host:
+    - python 3.12.*
+    - pip
+    - scikit-build-core
+    - nanobind
+    - cuda-version 12.6.*
+    - cuda-cudart-dev
+    - cuda-cccl
+    - cuda-profiler-api
+    - cuda-nvrtc-dev 12.6.*
+    - libcudf {{ rapids }}.*
+    - libcugraph {{ rapids }}.*
+    - libcuvs {{ rapids }}.*
+    - libkvikio {{ rapids }}.*
+    - librmm {{ rapids }}.*
+    - libduckdb-devel
+    - libduckdb
+    - libpq
+    - libcurl
+    - libsqlite
+  run:
+    - python 3.12.*
+    - __cuda
+    - cuda-version >=12,<13
+    - cuda-cudart 12.*
+    - cuda-nvrtc 12.6.*
+    - {{ pin_compatible('libcudf', max_pin='x.x') }}
+    - {{ pin_compatible('libkvikio', max_pin='x.x') }}
+    - {{ pin_compatible('librmm', max_pin='x.x') }}
+  run_constrained:
+    # LOAD duckdb / sqlite / postgres / httpfs / llm open the plug-ins libcreekdb_<name>, which need these:
+    # `conda install libduckdb` (or libsqlite, libpq, libcurl).
+    - {{ pin_compatible('libduckdb', max_pin='x.x') }}
+    - {{ pin_compatible('libpq', max_pin='x') }}
+    - {{ pin_compatible('libcurl', max_pin='x') }}
+    - {{ pin_compatible('libsqlite', max_pin='x') }}
+    # Optional: graph algorithms and vector indexes are plug-ins (libcreekdb_cugraph, libcreekdb_cuvs) that load
+    # these on first use; `conda install libcugraph=26.10` (it brings libcuvs) enables both.
+    - {{ pin_compatible('libcugraph', max_pin='x.x') }}
+    - {{ pin_compatible('libcuvs', max_pin='x.x') }}
+    - cudf {{ rapids }}.*
+    - cugraph {{ rapids }}.*
+    - pylibcudf {{ rapids }}.*
+
+test:
+  # Importing needs no GPU. tools/python/smoke_test.sh does the rest on a machine with one.
+  imports:
+    - creekdb
+  commands:
+    - python -c "import creekdb; print(creekdb.__version__); assert creekdb.__version__ == '{{ version }}'"
+
+about:
+  summary: GPU graph database, with zero-copy interop with cuDF, cuGraph and PyTorch
+  description: |
+    Cypher on RAPIDS. Runs on an NVIDIA GPU with CUDA 12. In the same env as cudf and cugraph it shares
+    one libcudf with them, so query results reach them without copying.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+
+extra:
+  recipe-maintainers:
+    - graphuofm

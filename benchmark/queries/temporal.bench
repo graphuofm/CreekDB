@@ -1,0 +1,39 @@
+# Temporal workloads on the synthetic graph's Transfer events, written in plain Cypher (WHERE on
+# timestamps) so that LadybugDB can run them: the baseline that BM-T01 / BM-20 / BM-21 / BM-T08
+# compare our native temporal operators against (guide/10 §15). When the temporal syntax lands,
+# the native forms go next to these with the same answers.
+dataset generated persons=1000000 degree=10 skew=0.8 seed=42
+
+query window_count
+MATCH (:Person)-[t:Transfer]->(:Person) WHERE t.ts >= timestamp('2015-01-01 00:00:00') AND t.ts < timestamp('2015-02-01 00:00:00') RETURN count(*), sum(t.amount)
+
+query window_group_by_day ordered
+MATCH (:Person)-[t:Transfer]->(:Person) WHERE t.ts >= timestamp('2015-01-01 00:00:00') AND t.ts < timestamp('2015-03-01 00:00:00')
+RETURN date_trunc('day', t.ts) AS d, count(*) ORDER BY d
+
+query time_respecting_2hop
+param id = 4242
+MATCH (a:Person)-[t1:Transfer]->(:Person)-[t2:Transfer]->(c:Person)
+WHERE a.id = $id AND t2.ts > t1.ts AND t2.ts < t1.ts + INTERVAL('30 days') RETURN count(*)
+
+query time_respecting_3hop
+param id = 4242
+MATCH (a:Person)-[t1:Transfer]->(:Person)-[t2:Transfer]->(:Person)-[t3:Transfer]->(d:Person)
+WHERE a.id = $id AND t2.ts > t1.ts AND t3.ts > t2.ts AND t3.ts < t1.ts + INTERVAL('30 days') RETURN count(*)
+
+query cycle_back_to_source
+MATCH (a:Person)-[t1:Transfer]->(b:Person)-[t2:Transfer]->(a)
+WHERE t2.ts > t1.ts AND t2.ts < t1.ts + INTERVAL('1 day') RETURN count(*)
+
+query snapshot_sequence_12
+UNWIND [timestamp('2011-01-01'), timestamp('2012-01-01'), timestamp('2013-01-01'), timestamp('2014-01-01'), timestamp('2015-01-01'), timestamp('2016-01-01'), timestamp('2017-01-01'), timestamp('2018-01-01'), timestamp('2019-01-01'), timestamp('2020-01-01'), timestamp('2021-01-01'), timestamp('2022-01-01')] AS t
+MATCH (:Person)-[k:Knows]->(:Person) WHERE k.since <= t RETURN t, count(*)
+
+batch time_respecting_2hop_batch sizes=1,10,100,1000,10000
+params-from MATCH (a:Person)-[:Transfer]->() WITH DISTINCT a.id AS id RETURN id ORDER BY id LIMIT 10000
+MATCH (a:Person)-[t1:Transfer]->(:Person)-[t2:Transfer]->(c:Person)
+WHERE a.id = $id AND t2.ts > t1.ts AND t2.ts < t1.ts + INTERVAL('30 days') RETURN count(*)
+
+batch snapshot_point_batch sizes=1,10,100,1000
+params-from MATCH (:Person)-[t:Transfer]->(:Person) WHERE t.amount < 10 WITH t.ts AS ts RETURN ts ORDER BY ts LIMIT 1000
+MATCH (:Person)-[t:Transfer]->(:Person) WHERE t.ts <= $ts RETURN count(*)

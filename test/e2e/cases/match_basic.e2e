@@ -1,0 +1,98 @@
+# S1 read path: node scans, one / two / three hops, undirected and multi-label patterns.
+# Expected rows were filled from the reference (tools/difftest/e2e_fill) and checked by hand.
+dataset ladybug:demo-db/csv
+
+case scan_nodes
+query
+MATCH (u:User) RETURN u.name, u.age
+----
+Adam|30
+Karissa|40
+Zhang|50
+Noura|25
+
+query
+MATCH (c:City) RETURN c.name, c.population
+----
+Waterloo|150000
+Kitchener|200000
+Guelph|75000
+
+query
+MATCH (u:User) RETURN count(*)
+----
+4
+
+case one_hop
+query
+MATCH (a:User)-[f:Follows]->(b:User) RETURN a.name, b.name, f.since
+----
+Adam|Karissa|2020
+Adam|Zhang|2020
+Karissa|Zhang|2021
+Zhang|Noura|2022
+
+query
+MATCH (a:User)-[:LivesIn]->(c:City) RETURN a.name, c.name
+----
+Adam|Waterloo
+Karissa|Waterloo
+Zhang|Kitchener
+Noura|Guelph
+
+query
+MATCH (a:User)<-[:Follows]-(b:User) RETURN a.name, count(*)
+----
+Karissa|1
+Zhang|2
+Noura|1
+
+case two_hop
+query
+MATCH (a:User)-[:Follows]->(b:User)-[:Follows]->(c:User) RETURN a.name, b.name, c.name
+----
+Adam|Karissa|Zhang
+Adam|Zhang|Noura
+Karissa|Zhang|Noura
+
+query
+MATCH (a:User)-[:Follows]->(b:User)-[:LivesIn]->(c:City) RETURN c.name, count(*)
+----
+Kitchener|2
+Waterloo|1
+Guelph|1
+
+case three_hop
+query
+MATCH (a:User)-[:Follows]->(b:User)-[:Follows]->(c:User)-[:LivesIn]->(d:City) RETURN a.name, c.name, d.name
+----
+Adam|Zhang|Kitchener
+Adam|Noura|Guelph
+Karissa|Noura|Guelph
+
+case undirected_and_multilabel
+query
+MATCH (a:User)-[:Follows]-(b:User) WHERE a.name = 'Zhang' RETURN b.name
+----
+Adam
+Karissa
+Noura
+
+query
+MATCH (a:User)-[e:Follows|:LivesIn]->(b) RETURN a.name, label(e), label(b)
+----
+Adam|Follows|User
+Adam|Follows|User
+Karissa|Follows|User
+Zhang|Follows|User
+Adam|LivesIn|City
+Karissa|LivesIn|City
+Zhang|LivesIn|City
+Noura|LivesIn|City
+
+case nodes_and_rels_as_values
+query
+MATCH (a:User)-[f:Follows]->(b:User) WHERE a.name = 'Adam' RETURN a, f, b
+----
+{_ID: 0:0, _LABEL: User, name: Adam, age: 30}|(0:0)-{_LABEL: Follows, _ID: 2:0, since: 2020}->(0:1)|{_ID: 0:1, _LABEL: User, name: Karissa, age: 40}
+{_ID: 0:0, _LABEL: User, name: Adam, age: 30}|(0:0)-{_LABEL: Follows, _ID: 2:1, since: 2020}->(0:2)|{_ID: 0:2, _LABEL: User, name: Zhang, age: 50}

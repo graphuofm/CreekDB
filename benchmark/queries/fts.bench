@@ -1,0 +1,26 @@
+# BM-09: full-text search on BEIR FiQA-2018 (57,600 financial forum answers, 6,648 real questions;
+# benchmark/prepare_data.sh fiqa). Build time: the CREATE_FTS_INDEX line of each system's load table.
+# Query throughput: the batch below, a set of questions, answers verified question by question.
+# Ours has no parameter form of the table function, so its side runs one by one. No top := k: which of
+# several equal scores it keeps is implementation-defined, an ORDER BY on score and id is not.
+dataset dir:${BENCH_DATA}/fiqa
+
+# Build time = these two lines of the load table: ours builds the index when it is first used.
+setup CALL CREATE_FTS_INDEX('doc', 'ix', ['body'], stemmer := 'porter')
+setup CALL QUERY_FTS_INDEX('doc', 'ix', 'mortgage', top := 1) RETURN node.id
+
+query single_common ordered
+CALL QUERY_FTS_INDEX('doc', 'ix', 'tax deduction for home office') RETURN node.id AS id, score ORDER BY score DESC, id ASC LIMIT 10
+
+query single_rare ordered
+CALL QUERY_FTS_INDEX('doc', 'ix', 'hedge fund arbitrage') RETURN node.id AS id, score ORDER BY score DESC, id ASC LIMIT 10
+
+query single_all_matches
+CALL QUERY_FTS_INDEX('doc', 'ix', 'mortgage', top := 1000000) RETURN count(*), sum(score)
+
+query single_conjunctive ordered
+CALL QUERY_FTS_INDEX('doc', 'ix', 'credit card interest', conjunctive := true) RETURN node.id AS id, score ORDER BY score DESC, id ASC LIMIT 10
+
+batch question_batch ordered singles sizes=1,10,100,1000
+params-from MATCH (q:question) RETURN q.text AS q ORDER BY q.id LIMIT 1000
+CALL QUERY_FTS_INDEX('doc', 'ix', $q) RETURN node.id AS id, score ORDER BY score DESC, id ASC LIMIT 10

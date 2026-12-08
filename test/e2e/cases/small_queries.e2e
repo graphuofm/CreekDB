@@ -1,0 +1,207 @@
+# Small inputs take shortcuts: one source row, no repeated keys, global COUNT without a groupby,
+# constants without scalars. The answers must be those of the general paths.
+
+case diamond
+statement ok
+CREATE NODE TABLE N(id INT64, v INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R(FROM N TO N)
+
+statement ok
+CREATE (:N {id: 0, v: 10}), (:N {id: 1}), (:N {id: 2, v: 30}), (:N {id: 3, v: 40}), (:N {id: 4})
+
+statement ok
+MATCH (a:N {id: 0}), (b:N {id: 1}) CREATE (a)-[:R]->(b)
+
+statement ok
+MATCH (a:N {id: 0}), (b:N {id: 2}) CREATE (a)-[:R]->(b)
+
+statement ok
+MATCH (a:N {id: 1}), (b:N {id: 3}) CREATE (a)-[:R]->(b)
+
+statement ok
+MATCH (a:N {id: 2}), (b:N {id: 3}) CREATE (a)-[:R]->(b)
+
+# Two paths reach node 3: its row stands for two tuples.
+query
+MATCH (a:N {id: 0})-[:R*1..2]->(b:N) RETURN b.id ORDER BY b.id
+----
+1
+2
+3
+3
+
+query
+MATCH (a:N {id: 0})-[:R*1..2]->(b:N) RETURN count(*), count(b.v)
+----
+4|3
+
+query
+MATCH (a:N {id: 0})-[:R*2..2]->(b:N) RETURN b.id, count(*)
+----
+3|2
+
+# No key is reached twice: the rows are the tuples.
+query
+MATCH (a:N {id: 1})-[:R*1..2]->(b:N) RETURN b.id, count(*)
+----
+3|1
+
+query
+MATCH (a:N {id: 0})-[:R*1..1]->(b:N) RETURN count(*)
+----
+2
+
+# Level 0 is reported only with a lower bound of 0, and only for a node that exists.
+query
+MATCH (a:N {id: 0})-[:R*0..1]->(b:N) RETURN b.id ORDER BY b.id
+----
+0
+1
+2
+
+query
+MATCH (a:N {id: 4})-[:R*0..2]->(b:N) RETURN b.id
+----
+4
+
+query
+MATCH (a:N {id: 4})-[:R*1..2]->(b:N) RETURN count(*)
+----
+0
+
+query
+MATCH (a:N {id: 99})-[:R*0..2]->(b:N) RETURN count(*)
+----
+0
+
+query
+MATCH (a:N {id: 99})-[:R*1..2]->(b:N) RETURN b.id
+----
+
+# The destination mask keeps selection on the slow path.
+query
+MATCH (a:N {id: 0})-[:R*1..2]->(b:N {id: 3}) RETURN count(*)
+----
+2
+
+# Several input rows go through the fan-out, repeated ones included.
+query
+UNWIND [0, 0, 1] AS k MATCH (a:N {id: k})-[:R*1..1]->(b:N) RETURN k, b.id ORDER BY k, b.id
+----
+0|1
+0|1
+0|2
+0|2
+1|3
+
+case global_count
+statement ok
+CREATE NODE TABLE N(id INT64, v INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE (:N {id: 0, v: 10}), (:N {id: 1}), (:N {id: 2, v: 30})
+
+query
+MATCH (a:N) RETURN count(*), count(a.v), count(a.id)
+----
+3|2|3
+
+query
+MATCH (a:N) WHERE a.id > 100 RETURN count(*), count(a.v)
+----
+0|0
+
+query
+MATCH (a:N) WHERE a.id > 0 RETURN count(a.v)
+----
+1
+
+query
+MATCH (a:N) RETURN count(a.v), sum(a.v)
+----
+2|40
+
+query
+MATCH (a:N) RETURN count(DISTINCT a.id)
+----
+3
+
+query
+UNWIND [1, 2, NULL] AS x RETURN count(x), count(*)
+----
+2|3
+
+case constants
+query
+RETURN 1, 'abc', 2.5, true, NULL
+----
+1|abc|2.500000|True|
+
+query
+RETURN [1, 2], {a: 1}, 'x'
+----
+[1,2]|{a: 1}|x
+
+query
+UNWIND [1, 2] AS x RETURN x, 7, 'k', CAST(3 AS INT8), CAST(2.5 AS DECIMAL(30, 2)) ORDER BY x
+----
+1|7|k|3|2.50
+2|7|k|3|2.50
+
+query
+UNWIND range(1, 2000) AS x WITH x, 3 AS c RETURN sum(c), count(*)
+----
+6000|2000
+
+case filters
+statement ok
+CREATE NODE TABLE N(id INT64, v INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE (:N {id: 0, v: 10}), (:N {id: 1}), (:N {id: 2, v: 30})
+
+# A NULL comparison drops the row.
+query
+MATCH (a:N) WHERE a.v > 5 RETURN a.id ORDER BY a.id
+----
+0
+2
+
+query
+MATCH (a:N) WHERE a.v > 100 RETURN a.id
+----
+
+case internal_id_gather
+statement ok
+CREATE NODE TABLE N(id INT64, v INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE NODE TABLE M(id INT64, w INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE Q(FROM N TO M)
+
+statement ok
+CREATE (:N {id: 0, v: 10}), (:M {id: 100, w: 7}), (:M {id: 101})
+
+statement ok
+MATCH (a:N {id: 0}), (b:M) CREATE (a)-[:Q]->(b)
+
+query
+MATCH (a:N {id: 0})-[:Q]->(b:M) RETURN b.id, b.w ORDER BY b.id
+----
+100|7
+101|
+
+query
+MATCH (a:N {id: 0})-[:Q*1..1]->(b:M) RETURN b.id, b.w ORDER BY b.id
+----
+100|7
+101|
+
+query
+MATCH (a {id: 100}) RETURN a.id
+----
+100

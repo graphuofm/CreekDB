@@ -1,0 +1,256 @@
+# BM-02: the 20 read queries of the LDBC SNB Business Intelligence workload, from the official Neo4j
+# implementation (github.com/ldbc/ldbc_snb_bi, neo4j/queries), rewritten by hand for this schema and
+# Cypher dialect. Data: LDBC SNB SF1 of ladybug/dataset/ldbc-1 (Interactive CsvComposite layout, same
+# graph schema as BI: no Message supertype here, so Message is Post:Comment; Country/City are Place
+# with `type`). Parameters were picked on SF1 so that every query has a non-empty answer.
+#
+# Adaptations that do not change the answer: no CALL { } subqueries (Q4, Q16); no pattern comprehension
+# (Q8); no head(collect()) of ordered rows (Q14 keeps the per-city minimum of a sort key); datetime
+# arithmetic written out as constants; ORDER BY only on projected names.
+# Precomputation (Q15, Q19, Q20): the official queries use Neo4j GDS projections with computed weights.
+# Neither engine has that; the weights are materialized as rel tables once after the load, as the
+# official implementation's bi-19 / bi-20 precomputation does. Q15's forum window is fixed at load.
+# Q16: a window of one month instead of one day, so that SF1 has persons with messages on both tags.
+dataset kuzu-benchmark:ldbc-1
+
+setup CREATE REL TABLE bi15(FROM Person TO Person, weight DOUBLE)
+setup MATCH (a:Person)-[:knows]-(b:Person), (a)<-[:post_hasCreator|:comment_hasCreator]-(m1:Post:Comment)-[:replyOf_post|:replyOf_comment]-(m2:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(b), (m1)-[:replyOf_post|:replyOf_comment*0..30]->(:Post)<-[:containerOf]-(f:Forum) WHERE f.creationDate >= timestamp('2010-10-01 00:00:00') AND f.creationDate <= timestamp('2012-12-01 00:00:00') WITH a, b, sum(CASE WHEN label(m1) = 'Post' OR label(m2) = 'Post' THEN 1.0 ELSE 0.5 END) AS w CREATE (a)-[:bi15 {weight: 1.0 / (w + 1.0)}]->(b)
+setup CREATE REL TABLE bi19(FROM Person TO Person, weight DOUBLE)
+setup MATCH (a:Person)-[:knows]-(b:Person), (a)<-[:post_hasCreator|:comment_hasCreator]-(:Post:Comment)-[r:replyOf_post|:replyOf_comment]-(:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(b) WITH a, b, count(*) AS n CREATE (a)-[:bi19 {weight: 1.0 / n}]->(b)
+setup CREATE REL TABLE bi20(FROM Person TO Person, weight DOUBLE)
+setup MATCH (a:Person)-[:knows]-(b:Person), (a)-[sa:studyAt]->(:Organisation)<-[sb:studyAt]-(b) WITH a, b, min(abs(sa.classYear - sb.classYear)) + 1 AS w CREATE (a)-[:bi20 {weight: CAST(w AS DOUBLE)}]->(b)
+
+query bi01 ordered
+MATCH (m:Post:Comment) WHERE m.creationDate < timestamp('2011-12-01 00:00:00')
+WITH count(*) AS total
+MATCH (m:Post:Comment) WHERE m.creationDate < timestamp('2011-12-01 00:00:00') AND m.content IS NOT NULL
+WITH total, date_part('year', m.creationDate) AS year, label(m) = 'Comment' AS isComment,
+  CASE WHEN m.length < 40 THEN 0 WHEN m.length < 80 THEN 1 WHEN m.length < 160 THEN 2 ELSE 3 END AS lengthCategory, m.length AS len
+WITH total, year, isComment, lengthCategory, count(*) AS messageCount, sum(len) AS sumLen
+RETURN year, isComment, lengthCategory, messageCount, sumLen * 1.0 / messageCount AS averageMessageLength, sumLen, messageCount * 1.0 / total AS percentageOfMessages
+ORDER BY year DESC, isComment ASC, lengthCategory ASC
+
+query bi02 ordered
+param tagClass = 'MusicalArtist'
+MATCH (tag:Tag)-[:hasType]->(:Tagclass {name: $tagClass})
+OPTIONAL MATCH (m1:Post:Comment)-[:post_hasTag|:comment_hasTag]->(tag)
+  WHERE m1.creationDate >= timestamp('2012-01-01 00:00:00') AND m1.creationDate < timestamp('2012-04-10 00:00:00')
+WITH tag, count(m1) AS countWindow1
+OPTIONAL MATCH (m2:Post:Comment)-[:post_hasTag|:comment_hasTag]->(tag)
+  WHERE m2.creationDate >= timestamp('2012-04-10 00:00:00') AND m2.creationDate < timestamp('2012-07-19 00:00:00')
+WITH tag, countWindow1, count(m2) AS countWindow2
+RETURN tag.name, countWindow1, countWindow2, abs(countWindow1 - countWindow2) AS diff
+ORDER BY diff DESC, tag.name ASC LIMIT 100
+
+query bi03 ordered
+param tagClass = 'MusicalArtist'
+param country = 'China'
+MATCH (:Place {name: $country})<-[:isPartOf]-(:Place)<-[:person_isLocatedIn]-(person:Person)<-[:hasModerator]-(forum:Forum)-[:containerOf]->(post:Post)<-[:replyOf_post|:replyOf_comment*0..30]-(m:Post:Comment)-[:post_hasTag|:comment_hasTag]->(:Tag)-[:hasType]->(:Tagclass {name: $tagClass})
+RETURN forum.ID, forum.title, forum.creationDate, person.ID, count(DISTINCT m.ID) AS messageCount
+ORDER BY messageCount DESC, forum.ID ASC LIMIT 20
+
+query bi04 ordered
+MATCH (country:Place)<-[:isPartOf]-(:Place)<-[:person_isLocatedIn]-(person:Person)<-[:hasMember]-(forum:Forum)
+WHERE forum.creationDate > timestamp('2010-01-29 00:00:00')
+WITH country.ID AS cid, forum.ID AS fid, count(person) AS members
+WITH fid, max(members) AS most ORDER BY most DESC, fid ASC LIMIT 100
+WITH collect(fid) AS top
+UNWIND top AS t
+MATCH (:Forum {ID: t})-[:hasMember]->(person:Person)
+WITH DISTINCT top, person
+OPTIONAL MATCH (person)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)-[:replyOf_post|:replyOf_comment*0..30]->(:Post)<-[:containerOf]-(f:Forum)
+  WHERE list_contains(top, f.ID)
+RETURN person.ID AS personId, person.firstName, person.lastName, person.creationDate, count(DISTINCT m.ID) AS messageCount
+ORDER BY messageCount DESC, personId ASC LIMIT 100
+
+query bi05 ordered
+param tag = 'Hamid_Karzai'
+MATCH (tag:Tag {name: $tag})<-[:post_hasTag|:comment_hasTag]-(m:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(person:Person)
+OPTIONAL MATCH (m)<-[l:likes_post|:likes_comment]-(:Person)
+WITH person, m, count(l) AS likeCount
+OPTIONAL MATCH (m)<-[:replyOf_post|:replyOf_comment]-(reply:Comment)
+WITH person, m, likeCount, count(reply) AS replyCount
+WITH person, count(m) AS messageCount, sum(likeCount) AS likeCount, sum(replyCount) AS replyCount
+RETURN person.ID, replyCount, likeCount, messageCount, messageCount + 2 * replyCount + 10 * likeCount AS score
+ORDER BY score DESC, person.ID ASC LIMIT 100
+
+query bi06 ordered
+param tag = 'Hamid_Karzai'
+MATCH (tag:Tag {name: $tag})<-[:post_hasTag|:comment_hasTag]-(m1:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(person1:Person)
+OPTIONAL MATCH (m1)<-[:likes_post|:likes_comment]-(person2:Person)
+OPTIONAL MATCH (person2)<-[:post_hasCreator|:comment_hasCreator]-(m2:Post:Comment)<-[l:likes_post|:likes_comment]-(person3:Person)
+RETURN person1.ID, count(DISTINCT id(l)) AS authorityScore
+ORDER BY authorityScore DESC, person1.ID ASC LIMIT 100
+
+query bi07 ordered
+param tag = 'Hamid_Karzai'
+MATCH (tag:Tag {name: $tag})<-[:post_hasTag|:comment_hasTag]-(m:Post:Comment), (m)<-[:replyOf_post|:replyOf_comment]-(comment:Comment)-[:comment_hasTag]->(relatedTag:Tag)
+WHERE NOT EXISTS { MATCH (comment)-[:comment_hasTag]->(tag) }
+RETURN relatedTag.name, count(DISTINCT comment.ID) AS count
+ORDER BY count DESC, relatedTag.name ASC LIMIT 100
+
+query bi08 ordered
+param tag = 'Augustine_of_Hippo'
+MATCH (person:Person)
+OPTIONAL MATCH (person)-[:hasInterest]->(t1:Tag {name: $tag})
+WITH person, count(t1) AS interest
+OPTIONAL MATCH (person)<-[:post_hasCreator|:comment_hasCreator]-(m1:Post:Comment)-[:post_hasTag|:comment_hasTag]->(:Tag {name: $tag})
+  WHERE m1.creationDate > timestamp('2011-07-20 00:00:00') AND m1.creationDate < timestamp('2011-07-25 00:00:00')
+WITH person, interest, count(m1) AS messages
+WITH person, 100 * interest + messages AS score
+WHERE score > 0
+OPTIONAL MATCH (person)-[:knows]-(friend:Person)
+OPTIONAL MATCH (friend)-[:hasInterest]->(t2:Tag {name: $tag})
+WITH person, score, friend, count(t2) AS friendInterest
+OPTIONAL MATCH (friend)<-[:post_hasCreator|:comment_hasCreator]-(m2:Post:Comment)-[:post_hasTag|:comment_hasTag]->(:Tag {name: $tag})
+  WHERE m2.creationDate > timestamp('2011-07-20 00:00:00') AND m2.creationDate < timestamp('2011-07-25 00:00:00')
+WITH person, score, friend, friendInterest, count(m2) AS friendMessages
+WITH person.ID AS personId, score, sum(100 * friendInterest + friendMessages) AS friendsScore
+RETURN personId, score, friendsScore, score + friendsScore AS total
+ORDER BY total DESC, personId ASC LIMIT 100
+
+query bi09 ordered
+MATCH (person:Person)<-[:post_hasCreator]-(post:Post)<-[:replyOf_post|:replyOf_comment*0..30]-(reply:Post:Comment)
+WHERE post.creationDate >= timestamp('2011-10-01 00:00:00') AND post.creationDate <= timestamp('2011-10-15 00:00:00')
+  AND reply.creationDate >= timestamp('2011-10-01 00:00:00') AND reply.creationDate <= timestamp('2011-10-15 00:00:00')
+RETURN person.ID, person.firstName, person.lastName, count(DISTINCT post.ID) AS threadCount, count(DISTINCT reply.ID) AS messageCount
+ORDER BY messageCount DESC, person.ID ASC LIMIT 100
+
+query bi10 ordered
+param personId = 933
+param country = 'China'
+param tagClass = 'MusicalArtist'
+MATCH (start:Person {ID: $personId})-[e:knows* SHORTEST 1..4]-(expert:Person)
+WHERE length(e) >= 3
+WITH DISTINCT expert
+MATCH (expert)-[:person_isLocatedIn]->(:Place)-[:isPartOf]->(:Place {name: $country}),
+  (expert)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)-[:post_hasTag|:comment_hasTag]->(:Tag)-[:hasType]->(:Tagclass {name: $tagClass})
+MATCH (m)-[:post_hasTag|:comment_hasTag]->(tag:Tag)
+RETURN expert.ID, tag.name, count(DISTINCT m.ID) AS messageCount
+ORDER BY messageCount DESC, tag.name ASC, expert.ID ASC LIMIT 100
+
+query bi11
+param country = 'India'
+MATCH (a:Person)-[:person_isLocatedIn]->(:Place)-[:isPartOf]->(country:Place {name: $country}),
+  (b:Person)-[:person_isLocatedIn]->(:Place)-[:isPartOf]->(country),
+  (c:Person)-[:person_isLocatedIn]->(:Place)-[:isPartOf]->(country),
+  (a)-[k1:knows]-(b), (b)-[k2:knows]-(c), (c)-[k3:knows]-(a)
+WHERE a.ID < b.ID AND b.ID < c.ID
+  AND k1.creationDate >= timestamp('2010-01-01 00:00:00') AND k1.creationDate <= timestamp('2013-01-01 00:00:00')
+  AND k2.creationDate >= timestamp('2010-01-01 00:00:00') AND k2.creationDate <= timestamp('2013-01-01 00:00:00')
+  AND k3.creationDate >= timestamp('2010-01-01 00:00:00') AND k3.creationDate <= timestamp('2013-01-01 00:00:00')
+RETURN count(*) AS count
+
+query bi12 ordered
+MATCH (person:Person)
+OPTIONAL MATCH (person)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)-[:replyOf_post|:replyOf_comment*0..30]->(post:Post)
+  WHERE m.content IS NOT NULL AND m.length < 20 AND m.creationDate > timestamp('2010-07-22 00:00:00') AND (post.language = 'ar' OR post.language = 'tk')
+WITH person, count(m) AS messageCount
+RETURN messageCount, count(person) AS personCount
+ORDER BY personCount DESC, messageCount DESC
+
+query bi13 ordered
+param country = 'Germany'
+MATCH (:Place {name: $country})<-[:isPartOf]-(:Place)<-[:person_isLocatedIn]-(zombie:Person)
+WHERE zombie.creationDate < timestamp('2013-01-01 00:00:00')
+OPTIONAL MATCH (zombie)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)
+  WHERE m.creationDate < timestamp('2013-01-01 00:00:00')
+WITH zombie, count(m) AS messageCount
+WITH zombie, 12 * (2013 - date_part('year', zombie.creationDate)) + (1 - date_part('month', zombie.creationDate)) + 1 AS months, messageCount
+WHERE messageCount < months
+WITH collect(zombie.ID) AS zombies
+UNWIND zombies AS zid
+MATCH (zombie:Person {ID: zid})
+OPTIONAL MATCH (zombie)<-[:post_hasCreator|:comment_hasCreator]-(:Post:Comment)<-[:likes_post|:likes_comment]-(liker:Person)
+  WHERE liker.creationDate < timestamp('2013-01-01 00:00:00')
+WITH zid, sum(CASE WHEN liker.ID IS NOT NULL AND list_contains(zombies, liker.ID) THEN 1 ELSE 0 END) AS zombieLikeCount, count(liker) AS totalLikeCount
+RETURN zid, zombieLikeCount, totalLikeCount, CASE WHEN totalLikeCount = 0 THEN 0.0 ELSE zombieLikeCount * 1.0 / totalLikeCount END AS zombieScore
+ORDER BY zombieScore DESC, zid ASC LIMIT 100
+
+query bi14 ordered
+param country1 = 'India'
+param country2 = 'China'
+MATCH (:Place {name: $country1})<-[:isPartOf]-(city1:Place)<-[:person_isLocatedIn]-(p1:Person),
+  (:Place {name: $country2})<-[:isPartOf]-(:Place)<-[:person_isLocatedIn]-(p2:Person),
+  (p1)-[:knows]-(p2)
+OPTIONAL MATCH (p1)<-[:comment_hasCreator]-(c:Comment)-[:replyOf_post|:replyOf_comment]->(:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(p2)
+WITH DISTINCT p1, p2, city1, CASE WHEN c.ID IS NULL THEN 0 ELSE 4 END AS score
+OPTIONAL MATCH (p1)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)<-[:replyOf_post|:replyOf_comment]-(:Comment)-[:comment_hasCreator]->(p2)
+WITH DISTINCT p1, p2, city1, score + CASE WHEN m.ID IS NULL THEN 0 ELSE 1 END AS score
+OPTIONAL MATCH (p1)-[:likes_post|:likes_comment]->(m:Post:Comment)-[:post_hasCreator|:comment_hasCreator]->(p2)
+WITH DISTINCT p1, p2, city1, score + CASE WHEN m.ID IS NULL THEN 0 ELSE 10 END AS score
+OPTIONAL MATCH (p1)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)<-[:likes_post|:likes_comment]-(p2)
+WITH DISTINCT p1, p2, city1, score + CASE WHEN m.ID IS NULL THEN 0 ELSE 1 END AS score
+WITH city1.name AS city, min(CAST(2000 - score AS STRING) + '|' + CAST(100000000000000000 + p1.ID AS STRING) + '|' + CAST(100000000000000000 + p2.ID AS STRING)) AS k
+WITH city, 2000 - CAST(substring(k, 1, 4) AS INT64) AS score, CAST(substring(k, 6, 18) AS INT64) - 100000000000000000 AS person1, CAST(substring(k, 25, 18) AS INT64) - 100000000000000000 AS person2
+RETURN person1, person2, city, score
+ORDER BY score DESC, person1 ASC, person2 ASC LIMIT 100
+
+query bi15
+param person1 = 933
+param person2 = 2199023262543
+MATCH (a:Person {ID: $person1}), (b:Person {ID: $person2})
+MATCH (a)-[e:bi15* WSHORTEST(weight)]->(b)
+RETURN cost(e) AS totalCost
+
+query bi16 ordered
+param tagA = 'Augustine_of_Hippo'
+param tagB = 'Adolf_Hitler'
+MATCH (p1:Person)<-[:post_hasCreator|:comment_hasCreator]-(m1:Post:Comment)-[:post_hasTag|:comment_hasTag]->(t:Tag {name: $tagA})
+  WHERE m1.creationDate >= timestamp('2011-06-01 00:00:00') AND m1.creationDate < timestamp('2011-07-01 00:00:00')
+OPTIONAL MATCH (p1)-[:knows]-(p2:Person)<-[:post_hasCreator|:comment_hasCreator]-(m2:Post:Comment)-[:post_hasTag|:comment_hasTag]->(t)
+  WHERE m2.creationDate >= timestamp('2011-06-01 00:00:00') AND m2.creationDate < timestamp('2011-07-01 00:00:00')
+WITH p1, count(DISTINCT m1.ID) AS cmA, count(DISTINCT p2.ID) AS cpA
+WHERE cpA <= 4
+MATCH (p1)<-[:post_hasCreator|:comment_hasCreator]-(m3:Post:Comment)-[:post_hasTag|:comment_hasTag]->(u:Tag {name: $tagB})
+  WHERE m3.creationDate >= timestamp('2011-06-01 00:00:00') AND m3.creationDate < timestamp('2011-07-01 00:00:00')
+OPTIONAL MATCH (p1)-[:knows]-(p3:Person)<-[:post_hasCreator|:comment_hasCreator]-(m4:Post:Comment)-[:post_hasTag|:comment_hasTag]->(u)
+  WHERE m4.creationDate >= timestamp('2011-06-01 00:00:00') AND m4.creationDate < timestamp('2011-07-01 00:00:00')
+WITH p1, cmA, count(DISTINCT m3.ID) AS cmB, count(DISTINCT p3.ID) AS cpB
+WHERE cpB <= 4
+RETURN p1.ID AS person, cmA, cmB, cmA + cmB AS total
+ORDER BY total DESC, person ASC LIMIT 20
+
+# Q17: the official single MATCH of nine node patterns takes the reference minutes just to plan, so the
+# same pattern is written as a chain of MATCH clauses, which fixes the join order for both engines.
+query bi17 ordered
+param tag = 'A_Long_Hot_Summer'
+MATCH (tag:Tag {name: $tag})<-[:comment_hasTag]-(comment:Comment)-[:comment_hasCreator]->(person2:Person),
+  (comment)-[:replyOf_post|:replyOf_comment]->(m2:Post:Comment)-[:post_hasTag|:comment_hasTag]->(tag),
+  (m2)-[:post_hasCreator|:comment_hasCreator]->(person3:Person)
+WHERE person2.ID <> person3.ID
+WITH tag, person2, person3, m2
+MATCH (m2)-[:replyOf_post|:replyOf_comment*0..30]->(:Post)<-[:containerOf]-(forum2:Forum)
+WITH tag, person2, person3, m2, forum2
+MATCH (forum1:Forum)-[:hasMember]->(person2), (forum1)-[:hasMember]->(person3)
+WHERE forum1.ID <> forum2.ID
+WITH tag, m2, forum1, forum2
+MATCH (forum1)-[:containerOf]->(:Post)<-[:replyOf_post|:replyOf_comment*0..30]-(m1:Post:Comment)-[:post_hasTag|:comment_hasTag]->(tag),
+  (m1)-[:post_hasCreator|:comment_hasCreator]->(person1:Person)
+WHERE m2.creationDate > m1.creationDate + INTERVAL('4 hours') AND NOT EXISTS { MATCH (forum2)-[:hasMember]->(person1) }
+RETURN person1.ID, count(DISTINCT m2.ID) AS messageCount
+ORDER BY messageCount DESC, person1.ID ASC LIMIT 10
+
+query bi18 ordered
+param tag = 'Augustine_of_Hippo'
+MATCH (tag:Tag {name: $tag})<-[:hasInterest]-(p1:Person)-[:knows]-(mutual:Person)-[:knows]-(p2:Person)-[:hasInterest]->(tag)
+WHERE p1.ID <> p2.ID AND NOT EXISTS { MATCH (p1)-[:knows]-(p2) }
+RETURN p1.ID AS person1Id, p2.ID AS person2Id, count(DISTINCT mutual.ID) AS mutualFriendCount
+ORDER BY mutualFriendCount DESC, person1Id ASC, person2Id ASC LIMIT 20
+
+query bi19 ordered
+param city1 = 1425
+param city2 = 1423
+MATCH (p1:Person)-[:person_isLocatedIn]->(:Place {ID: $city1}), (p2:Person)-[:person_isLocatedIn]->(:Place {ID: $city2})
+MATCH (p1)-[e:bi19* WSHORTEST(weight)]->(p2)
+RETURN p1.ID, p2.ID, cost(e) AS totalWeight
+ORDER BY totalWeight ASC, p1.ID ASC, p2.ID ASC LIMIT 20
+
+query bi20 ordered
+param company = 'China_Northwest_Airlines'
+param person2 = 4398046521830
+MATCH (:Organisation {name: $company})<-[:workAt]-(p1:Person), (p2:Person {ID: $person2})
+MATCH (p1)-[e:bi20* WSHORTEST(weight)]->(p2)
+WHERE p1.ID <> $person2
+RETURN p1.ID, cost(e) AS totalWeight
+ORDER BY totalWeight ASC, p1.ID ASC LIMIT 20

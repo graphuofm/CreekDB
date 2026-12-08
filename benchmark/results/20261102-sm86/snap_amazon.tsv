@@ -1,0 +1,17 @@
+name	kind	size	rows	verdict	ref_cold_ms	ref_warm_ms	ref_p5	ref_p95	ours_cold_ms	ours_warm_ms	ours_p5	ours_p95	ours_wall_or_single_ms	speedup	gpu_before	gpu_after
+out_degree_top	query	1	10	verified	38.180	28.870	26.059	30.198	253.336	4.417	4.410	4.437	4.455	6.54	0% 10068MiB 4p	50% 10100MiB 4p
+khop_2_count	query	1	1	verified	10.140	2.235	1.628	2.611	184.096	0.379	0.375	0.398	0.391	5.90	0% 10100MiB 4p	31% 10100MiB 4p
+var_length_1_3	query	1	1	verified	9.970	1.275	1.123	1.529	187.205	0.803	0.788	0.813	0.819	1.59	0% 10100MiB 4p	83% 10100MiB 4p
+reach_1_5_distinct	query	1	1	verified	66.270	48.660	42.955	54.069	195.403	2.439	2.421	2.458	2.464	19.95	0% 10100MiB 4p	65% 10100MiB 4p
+shortest_path_length	query	1	1	verified	30.410	21.410	17.129	24.031	184.242	3.033	3.012	3.048	3.051	7.06	0% 10100MiB 4p	53% 10100MiB 4p
+all_shortest_count	query	1	1	verified	33.530	16.430	14.703	21.371	202.792	10.860	10.742	27.039	10.907	1.51	0% 10114MiB 5p	90% 10402MiB 5p
+single_source_shortest_lengths	query	1	6	verified	21.440	3.830	2.942	4.494	184.575	0.949	0.939	0.962	0.973	4.03	3% 10388MiB 4p	47% 10388MiB 4p
+shortest_path_batch	batch	1		verified		16.120	14.869	18.352		3.207	3.168	3.455	3.055	5.03	0% 10388MiB 4p	0% 10388MiB 4p
+shortest_path_batch	batch	10		verified		145.860	140.253	150.684		5.220	5.210	5.271	30.679	27.94	0% 10388MiB 4p	0% 10388MiB 4p
+shortest_path_batch	batch	100		verified		1932.740	1735.757	1978.865		16.957	16.905	17.232	309.982	113.98	0% 10388MiB 4p	67% 12852MiB 4p
+shortest_path_batch	batch	1000		ours fails: std::bad_alloc: out_of_memory: RMM failure at:/tmp/conda-bld-output/bld/rattler-build_librmm/work/cpp/src/mr/detail/limiting_resource_adaptor_impl.cpp:61: Exceeded memory limit 6442450944; Allocated bytes 3425987840; Requested bytes 3221384000		22142.390	21122.303	23439.668		n/a	n/a	n/a	n/a	n/a	13% 13820MiB 6p	28% 13156MiB 8p
+khop_2_batch	batch	1		verified		2.290	2.038	2.668		1.016	0.993	1.145	0.661	2.25	5% 13120MiB 8p	12% 13354MiB 10p
+khop_2_batch	batch	10		verified		16.960	16.807	17.446		0.634	0.627	0.691	27.912	26.74	20% 14157MiB 9p	39% 13637MiB 6p
+khop_2_batch	batch	100		verified		132.300	129.456	134.937		0.744	0.669	1.051	41.518	177.92	18% 12910MiB 7p	27% 12971MiB 10p
+khop_2_batch	batch	1000		verified		1673.800	1588.336	1732.354		6.703	2.012	6.873	543.814	249.69	10% 13151MiB 8p	41% 12932MiB 8p
+khop_2_batch	batch	10000		verified		17137.070	11910.770	17810.306		3.418	3.378	3.524	4190.827	5013.12	0% 12854MiB 4p	46% 13099MiB 5p

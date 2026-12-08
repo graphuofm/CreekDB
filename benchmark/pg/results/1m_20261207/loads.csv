@@ -1,0 +1,6 @@
+system,step,ms,detail
+data,generate,2492.0,gen_graph.py
+postgres,copy,441.9,COPY person + knows (person PK built during COPY)
+sql,indexes,288.9,knows(src) knows(dst) + ANALYZE
+creek,refresh,210.7,"{""rels"": {""KNOWS"": 1000000}, ""graph"": ""g"", ""nodes"": {""Person"": 100000}, ""load_ms"": 142.950, ""read_ms"": 61.604, ""total_ms"": 204.554}"
+age,create_graph,3810.3,load_age.sql: vertices + edges + 4 indexes + ANALYZE

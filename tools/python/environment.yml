@@ -1,0 +1,53 @@
+# Conda env creekdb-py: the engine built against the same libcudf that Python's cuDF loads, on a Python
+# RAPIDS supports. Env creekdb (Python 3.15) has no RAPIDS Python packages and stays what everyone else
+# builds with. Create it with:
+#   mamba env create -f tools/python/environment.yml
+# then build the binding with: CREEKDB_ENV=creekdb-py scripts/build.sh creekdb_python
+name: creekdb-py
+channels:
+  - rapidsai
+  - conda-forge
+  - nvidia
+dependencies:
+  - python=3.12
+  # The same RAPIDS as env creekdb.
+  - libcudf=26.10.02
+  - libcugraph=26.10
+  - librmm=26.10
+  - cudf=26.10.02
+  - pylibcudf=26.10.02
+  - cugraph=26.10
+  # The toolchain of env creekdb.
+  - cuda-version=12.6
+  - cuda-nvcc
+  - cuda-cudart-dev
+  - cuda-cccl
+  - cuda-profiler-api
+  - cuda-nvrtc-dev=12.6.85
+  - gxx_linux-64=13
+  - gcc_linux-64=13
+  - cmake
+  - ninja
+  - ccache
+  - gtest
+  - gmock
+  - jq
+  - nanobind
+  - libduckdb-devel
+  - libpq
+  # Frames and graph objects. PyTorch 2.7.1 is the last build for CUDA 12.6.
+  - pandas
+  - polars
+  - pyarrow
+  - networkx
+  - pytorch=2.7.1=cuda126*
+  - pytorch_geometric
+  # Notebooks and packaging.
+  - nbclient
+  - nbformat
+  - ipykernel
+  - pip
+  - python-build
+  - scikit-build-core
+  - auditwheel
+  - patchelf

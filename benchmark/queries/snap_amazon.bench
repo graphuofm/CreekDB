@@ -1,0 +1,41 @@
+# BM-05: recursive queries (variable length, shortest paths, reachability) on a SNAP graph:
+# amazon0601 from LadybugDB's dataset directory (403k vertices, 3.39M edges). LiveJournal is
+# not available on this machine; the same file runs on any SNAP graph with --dataset.
+dataset ladybug:snap/amazon0601/csv
+
+query out_degree_top ordered
+MATCH (a:account)-[:follows]->(:account) RETURN a.ID, count(*) AS d ORDER BY d DESC, a.ID LIMIT 10
+
+query khop_2_count
+param id = 0
+MATCH (a:account)-[:follows]->(:account)-[:follows]->(b:account) WHERE a.ID = $id RETURN count(*)
+
+query var_length_1_3
+param id = 0
+MATCH (a:account)-[:follows*1..3]->(b:account) WHERE a.ID = $id RETURN count(*)
+
+query reach_1_5_distinct
+param id = 0
+MATCH (a:account)-[:follows*1..5]->(b:account) WHERE a.ID = $id RETURN count(DISTINCT b.ID)
+
+query shortest_path_length
+param a = 0
+param b = 100000
+MATCH (x:account)-[e:follows* SHORTEST 1..30]->(y:account) WHERE x.ID = $a AND y.ID = $b RETURN length(e)
+
+query all_shortest_count
+param a = 0
+param b = 2000
+MATCH (x:account)-[e:follows* ALL SHORTEST 1..30]->(y:account) WHERE x.ID = $a AND y.ID = $b RETURN count(*), min(length(e))
+
+query single_source_shortest_lengths
+param a = 0
+MATCH (x:account)-[e:follows* SHORTEST 1..6]->(y:account) WHERE x.ID = $a RETURN length(e) AS l, count(*) ORDER BY l
+
+batch shortest_path_batch sizes=1,10,100,1000
+params-from MATCH (a:account) WHERE a.ID % 397 = 17 RETURN a.ID AS b ORDER BY a.ID LIMIT 1000
+MATCH (x:account)-[e:follows* SHORTEST 1..30]->(y:account) WHERE x.ID = 0 AND y.ID = $b RETURN length(e)
+
+batch khop_2_batch sizes=1,10,100,1000,10000
+params-from MATCH (a:account) WHERE a.ID % 37 = 1 RETURN a.ID AS id ORDER BY a.ID LIMIT 10000
+MATCH (a:account)-[:follows]->(:account)-[:follows]->(b:account) WHERE a.ID = $id RETURN count(*)

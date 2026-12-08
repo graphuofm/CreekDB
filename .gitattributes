@@ -1,0 +1,11 @@
+# Files that modules only append to: keep both sides instead of conflicting.
+SPEC_DECISIONS.md merge=union
+features/status/api.tsv merge=union
+CODEMAP.md merge=union
+issues/triage.tsv merge=union
+features/status/relational.tsv merge=union
+features/status/language.tsv merge=union
+features/status/index.tsv merge=union
+features/status/ml.tsv merge=union
+features/status/ops.tsv merge=union
+features/status/cwrite.tsv merge=union

@@ -1,0 +1,39 @@
+# S1 DDL (CY-50, CY-51) and basic writes on an empty database.
+
+case create_and_query
+statement ok
+CREATE NODE TABLE Item(id INT64, name STRING, price DOUBLE, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE Contains(FROM Item TO Item, qty INT64)
+
+statement ok
+CREATE (:Item {id: 1, name: 'box', price: 2.5}), (:Item {id: 2, name: 'pen', price: 1.25}), (:Item {id: 3, name: 'cap', price: NULL})
+
+statement ok
+MATCH (a:Item {id: 1}), (b:Item {id: 2}) CREATE (a)-[:Contains {qty: 10}]->(b)
+
+query
+MATCH (a:Item)-[c:Contains]->(b:Item) RETURN a.name, b.name, c.qty
+----
+box|pen|10
+
+query
+MATCH (i:Item) RETURN i.id, i.name, i.price
+----
+1|box|2.500000
+2|pen|1.250000
+3|cap|
+
+case errors
+statement error BINDER
+MATCH (x:NoSuchTable) RETURN x
+
+statement error PARSER
+MATCH (x RETURN x
+
+statement ok
+CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))
+
+statement error
+CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))

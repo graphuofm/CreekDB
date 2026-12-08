@@ -1,0 +1,31 @@
+name: Crash, hang or error that should not happen
+description: The worker or the engine crashed, stopped answering, or refused a query that should work.
+labels: ["crash"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you ran
+      description: The statements, in order. Say whether it happens every time.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message and log
+      description: The error text and, for creek, the lines of the PostgreSQL server log around it (they start with "creek worker").
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Paste the output of the two commands below. With the engine alone, give the version (`creekdb --version`) instead of the SQL line.
+      placeholder: |
+        psql -c "SELECT version(), creek.worker_status()"
+        nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,15 @@
+[package]
+name = "creekdb"
+version = "0.1.0"
+edition = "2021"
+description = "Rust binding of creekdb, a GPU graph database (over its C API)"
+publish = false
+build = "build.rs"
+links = "creekdb"
+
+[lib]
+path = "src/lib.rs"
+
+[[test]]
+name = "driver"
+path = "tests/driver.rs"

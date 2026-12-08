@@ -1,0 +1,16 @@
+# Which directories of ladybug/test/test_files each TS-K row of guide/06 covers (difftest
+# compares our results with the reference's over them). The spec's uint128 directory does not exist
+# in this checkout of the corpus; its cases live elsewhere.
+row	dirs
+TS-K01	match filter projection order_by agg arithmetic cast common cypherlogic explain
+TS-K02	demo_db binary_demo transfer_demo issue
+TS-K03	recursive_join shortest_path
+TS-K04	optional_match subquery unwind path cyclic generic_hash_join acc hint nested_types tensor_list md5testing function user_defined_types
+TS-K05	ldbc lsqb
+TS-K06	tck
+TS-K07	exceptions
+TS-K08	dml_node dml_rel
+TS-K09	copy csv parquet npy_1d load_from glob reader read_list
+TS-K10	transaction
+TS-K11	ddl comment rel_group
+TS-K12	extension

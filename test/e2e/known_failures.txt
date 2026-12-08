@@ -1,0 +1,4 @@
+# e2e tests that currently fail because of an engine bug or gap. They stay registered (the master
+# table can name them) but are disabled in ctest until the engine is fixed; then delete the line.
+# Run one anyway: build/release/test/e2e/e2e_runner --gtest_filter=<file>.<case>
+#   <ctest name>                                    <why>

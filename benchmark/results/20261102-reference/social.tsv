@@ -1,0 +1,30 @@
+name	kind	size	rows	verdict	ref_cold_ms	ref_warm_ms	ref_p5	ref_p95	ours_cold_ms	ours_warm_ms	ours_p5	ours_p95	ours_wall_or_single_ms	speedup
+point_lookup	query	1	1	reference only	4.200	0.240	0.199	0.282	n/a	n/a	n/a	n/a	n/a	n/a
+one_hop	query	1	9	reference only	5.490	1.200	1.044	1.310	n/a	n/a	n/a	n/a	n/a	n/a
+one_hop_in	query	1	1	reference only	5.850	0.750	0.641	0.875	n/a	n/a	n/a	n/a	n/a	n/a
+two_hop_distinct	query	1	1	reference only	23.010	6.090	5.522	6.835	n/a	n/a	n/a	n/a	n/a	n/a
+three_hop_count	query	1	1	reference only	12.390	5.895	5.466	6.465	n/a	n/a	n/a	n/a	n/a	n/a
+scan_filter_count	query	1	1	reference only	6.660	1.010	0.945	1.085	n/a	n/a	n/a	n/a	n/a	n/a
+scan_group_by	query	1	32	reference only	23.800	17.880	17.229	18.139	n/a	n/a	n/a	n/a	n/a	n/a
+join_group_city	query	1	8	reference only	44.360	39.735	34.958	42.861	n/a	n/a	n/a	n/a	n/a	n/a
+edge_scan_aggregate	query	1	4	reference only	231.190	215.480	209.393	223.953	n/a	n/a	n/a	n/a	n/a	n/a
+top_k	query	1	10	reference only	4.940	2.045	1.995	2.188	n/a	n/a	n/a	n/a	n/a	n/a
+in_degree_top	query	1	10	reference only	47.320	42.655	41.196	44.141	n/a	n/a	n/a	n/a	n/a	n/a
+likes_creators	query	1	7	reference only	10.900	3.170	2.853	3.311	n/a	n/a	n/a	n/a	n/a	n/a
+friends_posts_by_language	query	1	8	reference only	21.500	13.575	13.172	18.434	n/a	n/a	n/a	n/a	n/a	n/a
+var_length_1_3	query	1	1	reference only	7.490	1.360	1.198	1.455	n/a	n/a	n/a	n/a	n/a	n/a
+shortest_path	query	1	1	reference only	76.940	49.755	42.530	51.738	n/a	n/a	n/a	n/a	n/a	n/a
+triangles_sample	query	1	1	reference only	432.570	344.125	338.118	353.171	n/a	n/a	n/a	n/a	n/a	n/a
+point_lookup_batch	batch	1		reference only		0.220	0.175	0.229		n/a	n/a	n/a	n/a	n/a
+point_lookup_batch	batch	16		reference only		2.530	2.512	2.701		n/a	n/a	n/a	n/a	n/a
+point_lookup_batch	batch	256		reference only		46.090	42.733	47.332		n/a	n/a	n/a	n/a	n/a
+point_lookup_batch	batch	4096		reference only		832.370	819.329	855.104		n/a	n/a	n/a	n/a	n/a
+point_lookup_batch	batch	16384		reference only		2801.570	2786.216	3037.577		n/a	n/a	n/a	n/a	n/a
+one_hop_batch	batch	1		reference only		1.390	1.390	1.822		n/a	n/a	n/a	n/a	n/a
+one_hop_batch	batch	16		reference only		23.150	21.512	23.204		n/a	n/a	n/a	n/a	n/a
+one_hop_batch	batch	256		reference only		335.250	327.852	350.577		n/a	n/a	n/a	n/a	n/a
+one_hop_batch	batch	4096		reference only		4287.950	4008.239	4396.796		n/a	n/a	n/a	n/a	n/a
+two_hop_batch	batch	1		reference only		1.980	1.593	2.439		n/a	n/a	n/a	n/a	n/a
+two_hop_batch	batch	16		reference only		30.470	28.526	31.649		n/a	n/a	n/a	n/a	n/a
+two_hop_batch	batch	256		reference only		466.360	461.635	468.367		n/a	n/a	n/a	n/a	n/a
+two_hop_batch	batch	1024		reference only		1757.940	1678.155	1858.461		n/a	n/a	n/a	n/a	n/a

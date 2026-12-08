@@ -1,0 +1,18 @@
+## nvidia-smi before (2026-12-07 22:51:23)
+index, name, driver_version, memory.used [MiB], memory.total [MiB], utilization.gpu [%]
+0, NVIDIA RTX A5000, 560.35.05, 14741 MiB, 24564 MiB, 0 %
+pid, used_gpu_memory [MiB]
+2896044, 14658 MiB
+## nvidia-smi after load (creek worker pid 2098176) (2026-12-07 22:51:31)
+index, name, driver_version, memory.used [MiB], memory.total [MiB], utilization.gpu [%]
+0, NVIDIA RTX A5000, 560.35.05, 15110 MiB, 24564 MiB, 0 %
+pid, used_gpu_memory [MiB]
+2896044, 14658 MiB
+2098176, 364 MiB
+## nvidia-smi after (2026-12-07 23:06:11)
+index, name, driver_version, memory.used [MiB], memory.total [MiB], utilization.gpu [%]
+0, NVIDIA RTX A5000, 560.35.05, 20128 MiB, 24564 MiB, 0 %
+pid, used_gpu_memory [MiB]
+2896044, 14658 MiB
+2098176, 374 MiB
+2117335, 5002 MiB

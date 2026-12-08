@@ -1,0 +1,5 @@
+module CCreekdb [system] {
+    header "shim.h"
+    link "creekdb"
+    export *
+}

@@ -1,0 +1,58 @@
+# AP-18: the Python package. tools/python/build_wheel.sh builds it in conda env creekdb-py and makes it a
+# manylinux wheel; see tools/python/README.md. Nothing here uploads anything.
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "creekdb"
+dynamic = ["version"]
+description = "GPU graph database: Cypher on RAPIDS, with zero-copy interop with cuDF, cuGraph and PyTorch"
+readme = "tools/python/README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+# RAPIDS' own wheels: the same libcudf that cudf-cu12 uses, so one copy in the process. In a conda
+# env, install the conda package instead (conda/recipe): this list would bring a second libcudf.
+# The base is what ordinary queries need. Graph algorithms and vector indexes are plug-ins inside this wheel that
+# load cuGraph / cuVS on first use: the extras bring those (cuGraph needs cuVS and the CUDA math
+# libraries, together about 3 GB more). Without them such a query fails and names the extra.
+# NVRTC is named here, as libcudf names it (cuda-toolkit[nvrtc]==12.*, so pip picks the same wheel): libcreekdb
+# links libnvrtc.so.12 itself (fused expressions, CUDA UDFs) and creekdb/__init__.py loads it from that wheel,
+# with the libnvrtc-builtins it opens at run time next to it.
+dependencies = [
+    "cuda-toolkit[nvrtc]==12.*",
+    "libcudf-cu12==26.10.*",
+    "libkvikio-cu12==26.10.*",
+    "librmm-cu12==26.10.*",
+    "rapids-logger>=0.3,<0.4",
+]
+
+[project.optional-dependencies]
+graph = ["libcugraph-cu12==26.10.*"]
+vector = ["libcuvs-cu12==26.10.*"]
+# ATTACH DuckDB / SQLite / PostgreSQL, httpfs, llm: their plug-ins and client libraries (DuckDB, libpq,
+# SQLite with ICU, libcurl; about 30 MB) are the companion wheel tools/python/build_wheel.sh makes, which
+# pins this release of creekdb.
+connectors = ["creekdb-connectors"]
+all = ["libcugraph-cu12==26.10.*", "libcuvs-cu12==26.10.*", "creekdb-connectors"]
+frames = ["pandas", "polars", "pyarrow"]
+rapids = ["cudf-cu12==26.10.*", "cugraph-cu12==26.10.*", "pylibcugraph-cu12==26.10.*"]
+graphs = ["networkx", "torch", "torch_geometric"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = []
+wheel.install-dir = "."
+install.components = ["python"]
+cmake.build-type = "Release"
+build-dir = "build/wheel"
+sdist.include = ["include", "src", "tools/python", "CMakeLists.txt", "pyproject.toml"]
+metadata.version.provider = "scikit_build_core.metadata.regex"
+metadata.version.input = "include/creekdb/version.h"
+metadata.version.regex = '#define CREEKDB_VERSION "(?P<value>[^"]+)"'
+build.targets = ["creekdb_python"]
+
+[tool.scikit-build.cmake.define]
+CREEKDB_PACKAGE_ONLY = "ON"
+CREEKDB_PACKAGE_KIND = "wheel"

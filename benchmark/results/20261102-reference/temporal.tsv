@@ -1,0 +1,14 @@
+name	kind	size	rows	verdict	ref_cold_ms	ref_warm_ms	ref_p5	ref_p95	ours_cold_ms	ours_warm_ms	ours_p5	ours_p95	ours_wall_or_single_ms	speedup
+window_count	query	1	1	reference only	28.150	15.955	15.223	19.110	n/a	n/a	n/a	n/a	n/a	n/a
+window_group_by_day	query	1	59	reference only	32.170	18.800	17.996	19.928	n/a	n/a	n/a	n/a	n/a	n/a
+time_respecting_2hop	query	1	1	reference only	10.290	1.880	1.376	2.286	n/a	n/a	n/a	n/a	n/a	n/a
+time_respecting_3hop	query	1	1	reference only	13.230	3.155	2.561	3.609	n/a	n/a	n/a	n/a	n/a	n/a
+cycle_back_to_source	query	1	1	reference only	411.460	407.055	363.263	471.537	n/a	n/a	n/a	n/a	n/a	n/a
+snapshot_sequence_12	query	1	12	reference only	1442.720	1395.035	1371.712	1420.207	n/a	n/a	n/a	n/a	n/a	n/a
+time_respecting_2hop_batch	batch	1		reference only		2.490	2.472	2.598		n/a	n/a	n/a	n/a	n/a
+time_respecting_2hop_batch	batch	16		reference only		23.950	22.420	24.049		n/a	n/a	n/a	n/a	n/a
+time_respecting_2hop_batch	batch	256		reference only		480.750	478.257	484.539		n/a	n/a	n/a	n/a	n/a
+time_respecting_2hop_batch	batch	1024		reference only		1492.240	1464.655	1620.049		n/a	n/a	n/a	n/a	n/a
+snapshot_point_batch	batch	1		reference only		8.620	7.297	8.665		n/a	n/a	n/a	n/a	n/a
+snapshot_point_batch	batch	16		reference only		154.480	153.841	161.446		n/a	n/a	n/a	n/a	n/a
+snapshot_point_batch	batch	256		reference only		2768.120	2744.585	2819.978		n/a	n/a	n/a	n/a	n/a

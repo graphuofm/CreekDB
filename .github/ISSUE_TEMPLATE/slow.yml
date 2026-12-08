@@ -1,0 +1,35 @@
+name: Slower than expected
+description: The answer is right but takes longer than it should, or longer than another system.
+labels: ["performance"]
+body:
+  - type: textarea
+    id: query
+    attributes:
+      label: Query
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: sizes
+    attributes:
+      label: Data sizes and timings
+      description: Rows in each mapped table, the time you measured, and the time of what you compare it with.
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Plan
+      description: The output of the query with EXPLAIN in front of the Cypher text, if you can run it.
+      render: text
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Paste the output of the two commands below. With the engine alone, give the version (`creekdb --version`) instead of the SQL line.
+      placeholder: |
+        psql -c "SELECT version(), creek.worker_status()"
+        nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+      render: text
+    validations:
+      required: true

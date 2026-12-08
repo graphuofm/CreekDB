@@ -1,0 +1,246 @@
+# BM-01: LDBC SNB Interactive short reads IS1-IS7 and complex reads IC1-IC14, from the official Cypher
+# implementation (github.com/ldbc/ldbc_snb_interactive_v1_impls, cypher/queries) and LadybugDB's
+# test/test_files/ldbc/ldbc_interactive, rewritten for LadybugDB's benchmark schema
+# (benchmark/serialize.cypher) over dataset/ldbc-1 (SF1), which has no email or language columns on
+# Person: IC1 does not return them. Parameters were picked on SF1 for non-empty answers. IC10 and IC14 are
+# shortened because of the reference, see there. IC12b is IC12 without a list.
+dataset kuzu-benchmark:ldbc-1
+
+query is1
+param personId = 933
+MATCH (n:Person {ID: $personId})-[:person_isLocatedIn]->(p:Place)
+RETURN n.firstName, n.lastName, n.birthday, n.locationIP, n.browserUsed, p.ID, n.gender, n.creationDate
+
+query is2 ordered
+param personId = 2199023262543
+MATCH (:Person {ID: $personId})<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)
+WITH m ORDER BY m.creationDate DESC, m.ID DESC LIMIT 10
+MATCH (m)-[:replyOf_post|:replyOf_comment*0..30]->(p:Post)-[:post_hasCreator]->(c:Person)
+RETURN m.ID AS messageId, coalesce(m.content, m.imageFile) AS content, m.creationDate AS created, p.ID, c.ID, c.firstName, c.lastName
+ORDER BY created DESC, messageId DESC
+
+query is3 ordered
+param personId = 2199023262543
+MATCH (n:Person {ID: $personId})-[r:knows]-(friend:Person)
+RETURN friend.ID AS personId, friend.firstName, friend.lastName, r.creationDate AS since
+ORDER BY since DESC, personId ASC
+
+query is4
+param messageId = 1236950581249
+MATCH (m:Post:Comment {ID: $messageId})
+RETURN m.creationDate, coalesce(m.content, m.imageFile)
+
+query is5
+param messageId = 1236950581249
+MATCH (m:Post:Comment {ID: $messageId})-[:post_hasCreator|:comment_hasCreator]->(p:Person)
+RETURN p.ID, p.firstName, p.lastName
+
+query is6
+param messageId = 824633725956
+MATCH (m:Post:Comment {ID: $messageId})-[:replyOf_post|:replyOf_comment*0..30]->(:Post)<-[:containerOf]-(f:Forum)-[:hasModerator]->(mod:Person)
+RETURN f.ID, f.title, mod.ID, mod.firstName, mod.lastName
+
+query is7 ordered
+param messageId = 1374389854634
+MATCH (m:Post:Comment {ID: $messageId})<-[:replyOf_post|:replyOf_comment]-(c:Comment)-[:comment_hasCreator]->(p:Person)
+OPTIONAL MATCH (m)-[:post_hasCreator|:comment_hasCreator]->(a:Person)-[r:knows]-(p)
+RETURN c.ID AS commentId, c.content, c.creationDate AS created, p.ID AS authorId, p.firstName, p.lastName, r.creationDate IS NOT NULL AS knows
+ORDER BY created DESC, authorId ASC
+
+query ic01 ordered
+param personId = 933
+param firstName = 'Jose'
+MATCH (p:Person {ID: $personId})-[e:knows* SHORTEST 1..3]-(friend:Person {firstName: $firstName})
+WHERE p.ID <> friend.ID
+WITH friend, length(e) AS distance
+ORDER BY distance ASC, friend.lastName ASC, friend.ID ASC LIMIT 20
+MATCH (friend)-[:person_isLocatedIn]->(city:Place)
+OPTIONAL MATCH (friend)-[s:studyAt]->(uni:Organisation)-[:organisation_isLocatedIn]->(uc:Place)
+WITH friend, distance, city, list_sort(collect(CASE WHEN uni.ID IS NULL THEN NULL ELSE uni.name + '|' + CAST(s.classYear AS STRING) + '|' + uc.name END)) AS unis
+OPTIONAL MATCH (friend)-[w:workAt]->(co:Organisation)-[:organisation_isLocatedIn]->(cc:Place)
+WITH friend, distance, city, unis, list_sort(collect(CASE WHEN co.ID IS NULL THEN NULL ELSE co.name + '|' + CAST(w.workFrom AS STRING) + '|' + cc.name END)) AS companies
+RETURN friend.ID AS friendId, friend.lastName AS lastName, distance, friend.birthday, friend.creationDate, friend.gender, friend.browserUsed, friend.locationIP, city.name, unis, companies
+ORDER BY distance ASC, lastName ASC, friendId ASC LIMIT 20
+
+query ic02 ordered
+param personId = 2199023262543
+MATCH (:Person {ID: $personId})-[:knows]-(friend:Person)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)
+WHERE m.creationDate < timestamp('2012-07-10 02:42:41')
+RETURN friend.ID AS personId, friend.firstName, friend.lastName, m.ID AS messageId, coalesce(m.content, m.imageFile) AS content, m.creationDate AS created
+ORDER BY created DESC, messageId ASC LIMIT 20
+
+query ic03 ordered
+param personId = 2199023262543
+param countryX = 'India'
+param countryY = 'China'
+MATCH (countryX:Place {name: $countryX}), (countryY:Place {name: $countryY}), (person:Person {ID: $personId})
+WITH person, countryX, countryY LIMIT 1
+MATCH (city:Place)-[:isPartOf]->(country:Place)
+WHERE list_contains([countryX.ID, countryY.ID], country.ID)
+WITH person, countryX, countryY, collect(city.ID) AS cities
+MATCH (person)-[:knows*1..2]-(friend:Person)-[:person_isLocatedIn]->(city:Place)
+WHERE person.ID <> friend.ID AND NOT list_contains(cities, city.ID)
+WITH DISTINCT friend, countryX, countryY
+MATCH (friend)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment), (m)-[:post_isLocatedIn|:comment_isLocatedIn]->(country:Place)
+WHERE m.creationDate < timestamp('2012-07-10 02:42:41') AND m.creationDate >= timestamp('2010-07-10 02:42:41') AND list_contains([countryX.ID, countryY.ID], country.ID)
+WITH friend, CASE WHEN country.ID = countryX.ID THEN 1 ELSE 0 END AS messageX, CASE WHEN country.ID = countryY.ID THEN 1 ELSE 0 END AS messageY
+WITH friend, sum(messageX) AS xCount, sum(messageY) AS yCount
+WHERE xCount > 0 AND yCount > 0
+RETURN friend.ID AS friendId, friend.firstName, friend.lastName, xCount, yCount, xCount + yCount AS xyCount
+ORDER BY xyCount DESC, friendId ASC LIMIT 20
+
+query ic04 ordered
+param personId = 2199023262543
+MATCH (person:Person {ID: $personId})-[:knows]-(friend:Person), (friend)<-[:post_hasCreator]-(post:Post)-[:post_hasTag]->(tag:Tag)
+WITH DISTINCT tag, post
+WITH tag, CASE WHEN post.creationDate < timestamp('2012-07-10 02:42:41') AND post.creationDate >= timestamp('2011-07-10 02:42:41') THEN 1 ELSE 0 END AS valid,
+  CASE WHEN post.creationDate < timestamp('2011-07-10 02:42:41') THEN 1 ELSE 0 END AS inValid
+WITH tag, sum(valid) AS postCount, sum(inValid) AS inValidPostCount
+WHERE postCount > 0 AND inValidPostCount = 0
+RETURN tag.name AS tagName, postCount
+ORDER BY postCount DESC, tagName ASC LIMIT 10
+
+query ic05 ordered
+param personId = 933
+MATCH (person:Person {ID: $personId})-[:knows*1..2]-(friend:Person)
+WHERE person.ID <> friend.ID
+WITH DISTINCT friend
+MATCH (friend)<-[membership:hasMember]-(forum:Forum)
+WHERE membership.joinDate > timestamp('2011-01-01 00:00:00')
+WITH forum, collect(friend.ID) AS friends
+OPTIONAL MATCH (forum)-[:containerOf]->(post:Post)-[:post_hasCreator]->(f:Person)
+  WHERE list_contains(friends, f.ID)
+WITH forum, count(post) AS postCount
+RETURN forum.title AS forumName, postCount, forum.ID AS forumId
+ORDER BY postCount DESC, forumId ASC LIMIT 20
+
+query ic06 ordered
+param personId = 2199023262543
+param tagName = 'Che_Guevara'
+MATCH (knownTag:Tag {name: $tagName})
+WITH knownTag.ID AS knownTagId
+MATCH (person:Person {ID: $personId})-[:knows*1..2]-(friend:Person)
+WHERE person.ID <> friend.ID
+WITH knownTagId, collect(DISTINCT friend.ID) AS friends
+UNWIND friends AS f
+MATCH (:Person {ID: f})<-[:post_hasCreator]-(post:Post), (post)-[:post_hasTag]->(t:Tag {ID: knownTagId}), (post)-[:post_hasTag]->(tag:Tag)
+WHERE t.ID <> tag.ID
+WITH tag.name AS tagName, count(post) AS postCount
+RETURN tagName, postCount
+ORDER BY postCount DESC, tagName ASC LIMIT 10
+
+query ic07 ordered
+param personId = 2199023262543
+MATCH (person:Person {ID: $personId})<-[:post_hasCreator|:comment_hasCreator]-(:Post:Comment)<-[l:likes_post|:likes_comment]-(liker:Person)
+WITH person, liker, max(l.creationDate) AS latest
+MATCH (person)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)<-[l:likes_post|:likes_comment]-(liker)
+WHERE l.creationDate = latest
+WITH person, liker, latest, min(m.ID) AS messageId
+MATCH (msg:Post:Comment {ID: messageId})
+OPTIONAL MATCH (liker)-[k:knows]-(person)
+RETURN liker.ID AS personId, liker.firstName, liker.lastName, latest, messageId, coalesce(msg.content, msg.imageFile) AS content, k.creationDate IS NULL AS isNew
+ORDER BY latest DESC, personId ASC LIMIT 20
+
+query ic08 ordered
+param personId = 2199023262543
+MATCH (:Person {ID: $personId})<-[:post_hasCreator|:comment_hasCreator]-(:Post:Comment)<-[:replyOf_post|:replyOf_comment]-(comment:Comment)-[:comment_hasCreator]->(person:Person)
+RETURN person.ID, person.firstName, person.lastName, comment.creationDate AS created, comment.ID AS commentId, comment.content
+ORDER BY created DESC, commentId ASC LIMIT 20
+
+query ic09 ordered
+param personId = 933
+MATCH (root:Person {ID: $personId})-[:knows*1..2]-(friend:Person)
+WHERE root.ID <> friend.ID
+WITH DISTINCT friend
+MATCH (friend)<-[:post_hasCreator|:comment_hasCreator]-(m:Post:Comment)
+WHERE m.creationDate < timestamp('2011-11-16 00:00:00')
+RETURN friend.ID, friend.firstName, friend.lastName, m.ID AS messageId, coalesce(m.content, m.imageFile) AS content, m.creationDate AS created
+ORDER BY created DESC, messageId ASC LIMIT 20
+
+# IC10 returns only id and score: with the official columns (names, gender, city) the reference gives wrong
+# scores, with one thread too. A friend with 41 posts, 31 of them on the person's interests (direct
+# count), comes back with score -41 instead of 21, and its other forms change with the projected columns.
+query ic10 ordered
+param personId = 933
+param month = 5
+MATCH (person:Person {ID: $personId})-[:knows*2..2]-(friend:Person)-[:person_isLocatedIn]->(city:Place)
+WHERE friend.ID <> person.ID AND NOT EXISTS { MATCH (friend)-[:knows]-(person) }
+  AND ((date_part('month', friend.birthday) = $month AND date_part('day', friend.birthday) >= 21)
+    OR (date_part('month', friend.birthday) = ($month % 12) + 1 AND date_part('day', friend.birthday) < 22))
+WITH DISTINCT friend, city, person
+OPTIONAL MATCH (friend)<-[:post_hasCreator]-(post:Post)
+OPTIONAL MATCH (post)-[:post_hasTag]->(t:Tag)<-[:hasInterest]-(person)
+WITH friend, city, post, count(t) AS common
+WITH friend, city, count(post) AS postCount, sum(CASE WHEN common > 0 THEN 1 ELSE 0 END) AS commonPostCount
+RETURN friend.ID AS personId, commonPostCount - (postCount - commonPostCount) AS score
+ORDER BY score DESC, personId ASC LIMIT 10
+
+query ic11 ordered
+param personId = 933
+param country = 'China'
+MATCH (person:Person {ID: $personId})-[:knows*1..2]-(friend:Person)
+WHERE person.ID <> friend.ID
+WITH DISTINCT friend
+MATCH (friend)-[w:workAt]->(company:Organisation)-[:organisation_isLocatedIn]->(:Place {name: $country})
+WHERE w.workFrom < 2011
+RETURN friend.ID AS personId, friend.firstName, friend.lastName, company.name AS organizationName, w.workFrom AS since
+ORDER BY since ASC, personId ASC, organizationName DESC LIMIT 10
+
+query ic12 ordered
+param personId = 2199023262543
+param tagClass = 'Person'
+MATCH (tag:Tag)-[:hasType]->(:Tagclass)-[:isSubclassOf*0..20]->(base:Tagclass)
+WHERE base.name = $tagClass
+WITH collect(tag.ID) AS tags
+MATCH (:Person {ID: $personId})-[:knows]-(friend:Person)<-[:comment_hasCreator]-(comment:Comment)-[:replyOf_post]->(:Post)-[:post_hasTag]->(tag:Tag)
+WHERE list_contains(tags, tag.ID)
+RETURN friend.ID AS personId, friend.firstName, friend.lastName, list_sort(collect(DISTINCT tag.name)) AS tagNames, count(DISTINCT comment.ID) AS replyCount
+ORDER BY replyCount DESC, personId ASC LIMIT 20
+
+# The same as ic12 without the collected tag list.
+query ic12b ordered
+param personId = 2199023262543
+param tagClass = 'Person'
+MATCH (:Person {ID: $personId})-[:knows]-(friend:Person)<-[:comment_hasCreator]-(comment:Comment)-[:replyOf_post]->(:Post)-[:post_hasTag]->(tag:Tag)-[:hasType]->(:Tagclass)-[:isSubclassOf*0..20]->(:Tagclass {name: $tagClass})
+RETURN friend.ID AS personId, friend.firstName, friend.lastName, list_sort(collect(DISTINCT tag.name)) AS tagNames, count(DISTINCT comment.ID) AS replyCount
+ORDER BY replyCount DESC, personId ASC LIMIT 20
+
+query ic13
+param p1 = 933
+param p2 = 2199023262543
+MATCH (a:Person {ID: $p1})-[e:knows* SHORTEST 1..30]-(b:Person {ID: $p2})
+RETURN length(e) AS shortestPathLength
+
+# IC14 without the path weights: every form of the weight joins tried (one OPTIONAL MATCH per direction
+# and reply kind over the 384 shortest paths) drives the reference past 20 GB in seconds and then to the
+# OOM killer, so nothing could verify it. What is left is the all-shortest-paths part.
+query ic14
+param p1 = 933
+param p2 = 2199023262543
+MATCH p = (a:Person {ID: $p1})-[:knows* ALL SHORTEST 1..30]-(b:Person {ID: $p2})
+RETURN properties(nodes(p), 'ID') AS ids
+
+# Batch curves: N parameter sets of one prepared statement. Person-based batches cycle through the
+# 9892 persons at N=10000.
+batch is1_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 10000
+MATCH (n:Person)-[:person_isLocatedIn]->(p:Place) WHERE n.ID = $personId
+RETURN n.firstName, n.lastName, n.birthday, p.ID
+
+batch is4_batch sizes=1,10,100,1000,10000
+params-from MATCH (c:Comment) WHERE c.ID % 97 = 1 RETURN c.ID AS messageId ORDER BY c.ID LIMIT 10000
+MATCH (m:Comment) WHERE m.ID = $messageId RETURN m.creationDate, m.content
+
+batch is3_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 10000
+MATCH (n:Person)-[r:knows]-(friend:Person) WHERE n.ID = $personId
+RETURN friend.ID, r.creationDate
+
+batch friends_of_friends_batch sizes=1,10,100,1000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 1000
+MATCH (p:Person)-[:knows]-(:Person)-[:knows]-(f:Person) WHERE p.ID = $personId RETURN count(DISTINCT f.ID)
+
+batch ic2_batch sizes=1,10,100,1000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 1000
+MATCH (p:Person)-[:knows]-(f:Person)<-[:post_hasCreator]-(m:Post) WHERE p.ID = $personId AND m.creationDate <= timestamp('2012-06-01 00:00:00')
+RETURN count(*), max(m.creationDate)

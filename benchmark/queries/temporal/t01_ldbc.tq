@@ -1,0 +1,91 @@
+# BM-T01: LDBC SNB SF1 with validity periods (benchmark/temporal/py/prep_ldbc.py: creation dates from
+# the dataset, deletion dates synthetic). Each query has its native temporal form (ours) and the same
+# question in plain WHERE on the reference, as guide/10 BM-T01 asks. A snapshot keeps an element when
+# it and, for a rel, both its end nodes are valid (TD-05), so the emulation has to say so for every
+# element of the pattern. @AT(x,t), @DUR(x,a,b), @THR(x,a,b) expand to those conditions.
+dataset ldbc-sf1
+define T1 = timestamp('2011-06-01 00:00:00')
+define T2 = timestamp('2012-06-01 00:00:00')
+define A = timestamp('2011-03-01 00:00:00')
+define B = timestamp('2011-04-01 00:00:00')
+define P = 2199023262543
+
+query s_is1_profile
+ours: MATCH (n:Person)-[:personIsLocatedIn]->(p:Place) AT VALID TIME ${T1} WHERE n.ID = 933 RETURN n.firstName, n.lastName, n.birthday, p.ID
+ref: MATCH (n:Person)-[:personIsLocatedIn]->(p:Place) WHERE n.ID = 933 AND @AT(n,${T1}) RETURN n.firstName, n.lastName, n.birthday, p.ID
+
+query s_is2_recent_comments ordered
+ours: MATCH (p:Person)<-[:commentHasCreator]-(c:Comment) AT VALID TIME ${T2} WHERE p.ID = ${P} RETURN c.ID, c.creationDate ORDER BY c.creationDate DESC, c.ID DESC LIMIT 10
+ref: MATCH (p:Person)<-[:commentHasCreator]-(c:Comment) WHERE p.ID = ${P} AND @AT(p,${T2}) AND @AT(c,${T2}) RETURN c.ID, c.creationDate ORDER BY c.creationDate DESC, c.ID DESC LIMIT 10
+
+query s_is3_friends ordered
+ours: MATCH (n:Person)-[r:knows]-(f:Person) AT VALID TIME ${T2} WHERE n.ID = ${P} RETURN f.ID, f.firstName, r.vf ORDER BY r.vf DESC, f.ID
+ref: MATCH (n:Person)-[r:knows]-(f:Person) WHERE n.ID = ${P} AND @AT(n,${T2}) AND @AT(r,${T2}) AND @AT(f,${T2}) RETURN f.ID, f.firstName, r.vf ORDER BY r.vf DESC, f.ID
+
+query s_ic1_friends_3hop
+ours: MATCH (p:Person)-[:knows*1..3]-(f:Person) AT VALID TIME ${T1} WHERE p.ID = 933 AND f.firstName = 'John' AND f.ID <> 933 RETURN DISTINCT f.ID, f.lastName
+ref: MATCH (p:Person)-[:knows*1..3 (r, n | WHERE r.vf <= ${T1} AND (r.vt IS NULL OR r.vt > ${T1}) AND n.vf <= ${T1} AND (n.vt IS NULL OR n.vt > ${T1}))]-(f:Person) WHERE p.ID = 933 AND f.firstName = 'John' AND f.ID <> 933 AND @AT(p,${T1}) AND @AT(f,${T1}) RETURN DISTINCT f.ID, f.lastName
+
+query s_ic2_friend_posts ordered
+ours: MATCH (p:Person)-[:knows]-(f:Person)<-[:postHasCreator]-(m:Post) AT VALID TIME ${T2} WHERE p.ID = ${P} RETURN f.ID, m.ID, m.creationDate ORDER BY m.creationDate DESC, m.ID ASC LIMIT 20
+ref: MATCH (p:Person)-[k:knows]-(f:Person)<-[:postHasCreator]-(m:Post) WHERE p.ID = ${P} AND @AT(p,${T2}) AND @AT(k,${T2}) AND @AT(f,${T2}) AND @AT(m,${T2}) RETURN f.ID, m.ID, m.creationDate ORDER BY m.creationDate DESC, m.ID ASC LIMIT 20
+
+query s_knows_count
+ours: MATCH ()-[k:knows]->() AT VALID TIME ${T1} RETURN count(*)
+ref: MATCH (a:Person)-[k:knows]->(b:Person) WHERE @AT(k,${T1}) AND @AT(a,${T1}) AND @AT(b,${T1}) RETURN count(*)
+
+query s_forum_top_members ordered
+ours: MATCH (f:Forum)-[m:hasMember]->(p:Person) AT VALID TIME ${T1} RETURN f.ID, count(*) AS c ORDER BY c DESC, f.ID LIMIT 10
+ref: MATCH (f:Forum)-[m:hasMember]->(p:Person) WHERE @AT(f,${T1}) AND @AT(m,${T1}) AND @AT(p,${T1}) RETURN f.ID, count(*) AS c ORDER BY c DESC, f.ID LIMIT 10
+
+query s_likes_per_person ordered
+ours: MATCH (p:Person)-[l:likePost]->(m:Post) AT VALID TIME ${T2} RETURN p.ID, count(*) AS c ORDER BY c DESC, p.ID LIMIT 10
+ref: MATCH (p:Person)-[l:likePost]->(m:Post) WHERE @AT(p,${T2}) AND @AT(l,${T2}) AND @AT(m,${T2}) RETURN p.ID, count(*) AS c ORDER BY c DESC, p.ID LIMIT 10
+
+query s_persons_by_place
+ours: MATCH (p:Person)-[:personIsLocatedIn]->(c:Place) AT VALID TIME ${T1} RETURN c.name, count(*)
+ref: MATCH (p:Person)-[:personIsLocatedIn]->(c:Place) WHERE @AT(p,${T1}) RETURN c.name, count(*)
+
+query s_knows_2hop_count
+ours: MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) AT VALID TIME ${T1} RETURN count(*)
+ref: MATCH (a:Person)-[k1:knows]->(b:Person)-[k2:knows]->(c:Person) WHERE @AT(a,${T1}) AND @AT(b,${T1}) AND @AT(c,${T1}) AND @AT(k1,${T1}) AND @AT(k2,${T1}) RETURN count(*)
+
+query s_comment_scan
+ours: MATCH (c:Comment) AT VALID TIME ${T2} RETURN count(*), sum(c.length)
+ref: MATCH (c:Comment) WHERE @AT(c,${T2}) RETURN count(*), sum(c.length)
+
+query r_friends_during
+ours: MATCH (n:Person)-[r:knows]-(f:Person) DURING VALID TIME PERIOD(${A}, ${B}) WHERE n.ID = ${P} RETURN f.ID, r.vf
+ref: MATCH (n:Person)-[r:knows]-(f:Person) WHERE n.ID = ${P} AND @DUR(n,${A},${B}) AND @DUR(r,${A},${B}) AND @DUR(f,${A},${B}) RETURN f.ID, r.vf
+
+query r_knows_during_count
+ours: MATCH (a:Person)-[k:knows]->(b:Person) DURING VALID TIME PERIOD(${A}, ${B}) RETURN count(*)
+ref: MATCH (a:Person)-[k:knows]->(b:Person) WHERE @DUR(a,${A},${B}) AND @DUR(k,${A},${B}) AND @DUR(b,${A},${B}) RETURN count(*)
+
+query r_knows_throughout_count
+ours: MATCH (a:Person)-[k:knows]->(b:Person) THROUGHOUT VALID TIME PERIOD(${A}, ${B}) RETURN count(*)
+ref: MATCH (a:Person)-[k:knows]->(b:Person) WHERE @THR(a,${A},${B}) AND @THR(k,${A},${B}) AND @THR(b,${A},${B}) RETURN count(*)
+
+query r_members_during_count
+ours: MATCH (f:Forum)-[m:hasMember]->(p:Person) DURING VALID TIME PERIOD(${A}, ${B}) RETURN count(*)
+ref: MATCH (f:Forum)-[m:hasMember]->(p:Person) WHERE @DUR(f,${A},${B}) AND @DUR(m,${A},${B}) AND @DUR(p,${A},${B}) RETURN count(*)
+
+query r_comments_during
+ours: MATCH (c:Comment) DURING VALID TIME PERIOD(${A}, ${B}) RETURN count(*), sum(c.length)
+ref: MATCH (c:Comment) WHERE @DUR(c,${A},${B}) RETURN count(*), sum(c.length)
+
+query ss_knows_12_monthly
+ours: UNWIND @TIMES(2011-01-01,2592000,12) AS t MATCH (a:Person)-[k:knows]->(b:Person) AT VALID TIME t RETURN t, count(*)
+ref: UNWIND @TIMES(2011-01-01,2592000,12) AS t MATCH (a:Person)-[k:knows]->(b:Person) WHERE @AT(k,t) AND @AT(a,t) AND @AT(b,t) RETURN t, count(*)
+
+query ss_friends_52_weekly
+ours: UNWIND @TIMES(2011-01-01,604800,52) AS t MATCH (a:Person {ID: ${P}})-[k:knows]-(b:Person) AT VALID TIME t RETURN t, count(*)
+ref: UNWIND @TIMES(2011-01-01,604800,52) AS t MATCH (a:Person {ID: ${P}})-[k:knows]-(b:Person) WHERE @AT(k,t) AND @AT(a,t) AND @AT(b,t) RETURN t, count(*)
+
+query ss_members_52_weekly
+ours: UNWIND @TIMES(2011-01-01,604800,52) AS t MATCH (f:Forum)-[m:hasMember]->(p:Person) AT VALID TIME t RETURN t, count(*)
+ref: UNWIND @TIMES(2011-01-01,604800,52) AS t MATCH (f:Forum)-[m:hasMember]->(p:Person) WHERE @AT(f,t) AND @AT(m,t) AND @AT(p,t) RETURN t, count(*)
+
+query ss_comments_365_daily
+ours: UNWIND @TIMES(2011-01-01,86400,365) AS t MATCH (c:Comment) AT VALID TIME t RETURN t, count(*)
+ref: UNWIND @TIMES(2011-01-01,86400,365) AS t MATCH (c:Comment) WHERE @AT(c,t) RETURN t, count(*)

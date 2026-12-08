@@ -1,0 +1,137 @@
+# S1: WHERE, NULL semantics, arithmetic, CASE, DISTINCT, ORDER BY / SKIP / LIMIT, string functions.
+dataset social
+
+case filters
+query
+MATCH (p:Person) WHERE p.age > 50 AND p.score < 5.0 RETURN p.id, p.age, p.score
+----
+19|51|4.700000
+34|56|4.200000
+
+query
+MATCH (p:Person) WHERE p.age IS NULL RETURN p.id
+----
+5
+16
+27
+38
+
+query
+MATCH (p:Person) WHERE NOT (p.age < 30 OR p.age >= 60) RETURN count(*)
+----
+20
+
+query
+MATCH (p:Person) WHERE p.name STARTS WITH 'p1' RETURN p.name
+----
+p1
+p10
+p11
+p12
+p13
+p14
+p15
+p16
+p17
+p18
+p19
+
+query
+MATCH (p:Person) WHERE p.id IN [1, 3, 5, 7] RETURN p.id, p.name
+----
+1|p1
+3|p3
+5|p5
+7|p7
+
+case null_semantics
+query
+MATCH (p:Person) WHERE p.id < 12 RETURN p.id, p.age + 1, p.age > 30, p.age = NULL, coalesce(p.age, -1)
+----
+0|19|False||18
+1|26|False||25
+2|33|True||32
+3|40|True||39
+4|47|True||46
+5||||-1
+6|61|True||60
+7|68|True||67
+8|25|False||24
+9|32|True||31
+10|39|True||38
+11|46|True||45
+
+case arithmetic_and_case
+query
+MATCH (p:Person) WHERE p.id < 10 RETURN p.id, p.id * 3 - 1, p.score / 2, p.id % 4, CASE WHEN p.score > 5 THEN 'high' ELSE 'low' END
+----
+0|-1|0.000000|0|low
+1|2|0.650000|1|low
+2|5|1.300000|2|low
+3|8|1.950000|3|low
+4|11|2.600000|0|high
+5|14|3.250000|1|high
+6|17|3.900000|2|high
+7|20|4.550000|3|high
+8|23|0.200000|0|low
+9|26|0.850000|1|low
+
+query
+RETURN 1 + 2 * 3, 7 / 2, 7.0 / 2, -5 % 3, abs(-4), 2 ^ 10
+----
+7|3|3.500000|-2|4|1024.000000
+
+case distinct_order_limit
+query ordered
+MATCH (p:Person) RETURN p.id, p.score ORDER BY p.score DESC, p.id LIMIT 5
+----
+23|9.900000
+15|9.500000
+38|9.400000
+7|9.100000
+30|9.000000
+
+query ordered
+MATCH (p:Person) RETURN p.id ORDER BY p.id SKIP 35
+----
+35
+36
+37
+38
+39
+
+query
+MATCH (p:Person)-[:LivesIn]->(c:City) RETURN DISTINCT c.name
+----
+Toronto
+Kitchener
+Guelph
+Waterloo
+Ottawa
+
+query ordered
+MATCH (p:Person) WHERE p.age IS NOT NULL RETURN p.age ORDER BY p.age DESC LIMIT 3
+----
+67
+66
+65
+
+case strings
+query
+MATCH (p:Person) WHERE p.id < 5 RETURN upper(p.name), concat(p.name, '-x'), size(p.name), substring(p.name, 1, 1)
+----
+P0|p0-x|2|p
+P1|p1-x|2|p
+P2|p2-x|2|p
+P3|p3-x|2|p
+P4|p4-x|2|p
+
+case dates
+query
+MATCH (p:Person) WHERE p.id < 5 RETURN p.id, p.birthday, p.birthday + INTERVAL('10 days')
+----
+0|1980-01-01|1980-01-11
+1|1980-04-14|1980-04-24
+2|1980-07-27|1980-08-06
+3|1980-10-12|1980-10-22
+4|1981-01-25|1981-02-04

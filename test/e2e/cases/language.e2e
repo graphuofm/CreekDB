@@ -1,0 +1,1042 @@
+# CY-90.. (guide/13): language beyond the reference's. Answers worked out by hand from the tables below.
+#
+#   A(id, x)   1,10  2,20        B(id, y)  1,5        C(id, x)  1,30
+#   R          A1 -> B1 (w 7)    S         A2 -> C1 (v 8)
+setup
+CREATE NODE TABLE A(id INT64, x INT64, PRIMARY KEY(id));
+CREATE NODE TABLE B(id INT64, y INT64, PRIMARY KEY(id));
+CREATE NODE TABLE C(id INT64, x INT64, PRIMARY KEY(id));
+CREATE REL TABLE R(FROM A TO B, w INT64);
+CREATE REL TABLE S(FROM A TO C, v INT64);
+CREATE (:A {id: 1, x: 10}), (:A {id: 2, x: 20}), (:B {id: 1, y: 5}), (:C {id: 1, x: 30});
+MATCH (a:A {id: 1}), (b:B {id: 1}) CREATE (a)-[:R {w: 7}]->(b);
+MATCH (a:A {id: 2}), (c:C {id: 1}) CREATE (a)-[:S {v: 8}]->(c);
+end
+
+# ---- CY-93 label expressions -----------------------------------------------------------------------
+case label_or_not_any
+query
+MATCH (n:A|C) RETURN label(n), n.id
+----
+A|1
+A|2
+C|1
+
+query
+MATCH (n:!A) RETURN label(n), n.id
+----
+B|1
+C|1
+
+query
+MATCH (n:%) RETURN label(n), n.id
+----
+A|1
+A|2
+B|1
+C|1
+
+query
+MATCH (n:(A|B)&!B) RETURN n.id
+----
+1
+2
+
+case label_and_of_different_tables_matches_nothing
+query
+MATCH (n:A&B) RETURN n.id
+----
+
+query
+MATCH (n:A&B) RETURN count(*)
+----
+0
+
+query
+MATCH (n:A&A) RETURN n.id
+----
+1
+2
+
+query
+MATCH (a:A) OPTIONAL MATCH (b:A&B) RETURN a.id, b.id
+----
+1|NULL
+2|NULL
+
+case label_expression_on_rels
+query
+MATCH (a:A)-[r:!R]->(b) RETURN a.id, label(r), r.v, label(b)
+----
+2|S|8|C
+
+query
+MATCH (a:A)-[r:%]->(b) RETURN a.id, label(r)
+----
+1|R
+2|S
+
+query
+MATCH (a:A)-[r:R&S]->(b) RETURN a.id, r.w
+----
+
+query
+MATCH (a:A)-[:!S*1..2]->(b) RETURN a.id, label(b), b.id
+----
+1|B|1
+
+case label_expression_on_a_bound_node_is_a_condition
+query
+MATCH (n) MATCH (n:!A) RETURN label(n), n.id
+----
+B|1
+C|1
+
+query
+MATCH (n:A) MATCH (n:B&C) RETURN n.id
+----
+
+query
+MATCH (a:A) WHERE EXISTS { MATCH (a)-[:!R]->(:%) } RETURN a.id
+----
+2
+
+case label_expression_batch
+batch
+params v=1
+params v=2
+MATCH (n:!A) WHERE n.id = $v RETURN label(n)
+----
+0|B
+0|C
+
+case label_expression_cannot_say_where_to_write
+statement error BINDER
+CREATE (:A&B {id: 9})
+
+statement error BINDER
+MERGE (:!A {id: 9})
+
+statement error BINDER
+MATCH (n:Z&A) RETURN n
+
+# ---- CY-95 NULLS FIRST / LAST ------------------------------------------------------------------------
+case nulls_first_last_order_by
+statement ok
+CREATE (:A {id: 3})
+
+query ordered
+MATCH (n:A) RETURN n.id, n.x ORDER BY n.x
+----
+1|10
+2|20
+3|NULL
+
+query ordered
+MATCH (n:A) RETURN n.id ORDER BY n.x NULLS FIRST
+----
+3
+1
+2
+
+query ordered
+MATCH (n:A) RETURN n.id ORDER BY n.x DESC
+----
+3
+2
+1
+
+query ordered
+MATCH (n:A) RETURN n.id ORDER BY n.x DESC NULLS LAST
+----
+2
+1
+3
+
+query ordered
+MATCH (n:A) RETURN n.id ORDER BY n.x ASC NULLS LAST LIMIT 2
+----
+1
+2
+
+query ordered
+MATCH (n:A) RETURN n.id ORDER BY n.x NULLS FIRST SKIP 1 LIMIT 1
+----
+1
+
+query ordered
+MATCH (n:A) WITH n ORDER BY n.x NULLS FIRST LIMIT 1 RETURN n.id
+----
+3
+
+batch ordered
+params v=1
+params v=2
+MATCH (n:A) WHERE n.id >= $v RETURN n.id ORDER BY n.x DESC NULLS LAST LIMIT 1
+----
+0|2
+1|2
+
+case nulls_first_last_per_outer_value
+query
+UNWIND [1, 2] AS n CALL (n) { UNWIND [n, NULL] AS m RETURN m ORDER BY m NULLS FIRST LIMIT 1 } RETURN n, m
+----
+1|NULL
+2|NULL
+
+query
+UNWIND [1, 2] AS n RETURN n, VALUE { UNWIND [n, NULL] AS m RETURN m ORDER BY m NULLS LAST LIMIT 1 } AS m
+----
+1|1
+2|2
+
+case nulls_first_last_keywords_stay_names
+query
+UNWIND [1] AS nulls WITH nulls AS first, 2 AS last RETURN first, last ORDER BY first NULLS LAST, last NULLS FIRST
+----
+1|2
+
+case nulls_first_last_window
+statement ok
+CREATE (:A {id: 3})
+
+query ordered
+MATCH (n:A) RETURN n.id, row_number() OVER (ORDER BY n.x NULLS FIRST) AS r ORDER BY n.id
+----
+1|2
+2|3
+3|1
+
+query ordered
+MATCH (n:A) RETURN n.id, sum(n.x) OVER (ORDER BY n.x DESC NULLS LAST) AS r ORDER BY n.id
+----
+1|30
+2|20
+3|30
+
+query ordered
+MATCH (n:A) RETURN n.id, sum(n.x) OVER (ORDER BY n.x NULLS FIRST RANGE BETWEEN 10 PRECEDING AND CURRENT ROW) AS r ORDER BY n.id
+----
+1|10
+2|30
+3|NULL
+
+query ordered
+MATCH (n:A) RETURN n.id, row_number() OVER (ORDER BY n.x) AS a, row_number() OVER (ORDER BY n.x NULLS FIRST) AS b ORDER BY n.id
+----
+1|1|2
+2|2|3
+3|3|1
+
+# ---- CY-98 named windows, GROUPS frames -----------------------------------------------------------------
+case named_window
+query ordered
+MATCH (n:A) RETURN n.id, rank() OVER w AS r, sum(n.x) OVER w AS s WINDOW w AS (ORDER BY n.x) ORDER BY n.id
+----
+1|1|10
+2|2|30
+
+query ordered
+MATCH (n:A) RETURN n.id, sum(n.x) OVER (w ORDER BY n.x) AS s, count(*) OVER w AS c WINDOW w AS (PARTITION BY n.id) ORDER BY n.id
+----
+1|10|1
+2|20|1
+
+query ordered
+MATCH (n:A) RETURN n.id, sum(n.x) OVER v AS s WINDOW w AS (ORDER BY n.x), v AS (w ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) ORDER BY n.id
+----
+1|10
+2|30
+
+query ordered
+MATCH (n:A) WITH n, rank() OVER w AS r WINDOW w AS (ORDER BY n.x DESC) ORDER BY r LIMIT 1 RETURN n.id, r
+----
+2|1
+
+query ordered
+MATCH (n:A) RETURN n.id WINDOW w AS (ORDER BY n.x) ORDER BY rank() OVER w DESC
+----
+2
+1
+
+case named_window_batch
+batch ordered
+params v=0
+params v=10
+MATCH (n:A) WHERE n.x > $v RETURN n.id, rank() OVER w AS r WINDOW w AS (ORDER BY n.x DESC NULLS LAST) ORDER BY r
+----
+0|2|1
+0|1|2
+1|2|1
+
+case named_window_keywords_stay_names
+query
+UNWIND [1] AS window WITH window AS over RETURN over AS window, count(*) OVER window AS c WINDOW window AS ()
+----
+1|1
+
+case named_window_errors
+statement error BINDER
+MATCH (n:A) RETURN rank() OVER w
+
+statement error BINDER
+MATCH (n:A) RETURN rank() OVER w WINDOW w AS (ORDER BY n.x), w AS (ORDER BY n.id)
+
+statement error BINDER
+MATCH (n:A) RETURN rank() OVER (w ORDER BY n.id) WINDOW w AS (ORDER BY n.x)
+
+statement error BINDER
+MATCH (n:A) RETURN rank() OVER (w PARTITION BY n.id) WINDOW w AS (ORDER BY n.x)
+
+statement error BINDER
+MATCH (n:A) RETURN sum(n.x) OVER (w ORDER BY n.x) WINDOW w AS (ROWS 1 PRECEDING)
+
+statement error BINDER
+MATCH (n:A) RETURN rank() OVER v WINDOW v AS (w), w AS (ORDER BY n.x)
+
+statement error BINDER
+MATCH (n:A) RETURN n.id WINDOW w AS (ORDER BY nothing)
+
+statement error BINDER
+MATCH (n:A) RETURN VALUE { MATCH (m:A) RETURN count(*) OVER w } WINDOW w AS (ORDER BY n.x)
+
+case groups_frame
+query ordered
+UNWIND [1, 1, 2, 3, 3, 3, 5] AS x RETURN x, count(*) OVER (ORDER BY x GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS c ORDER BY x
+----
+1|3
+1|3
+2|6
+3|5
+3|5
+3|5
+5|4
+
+query ordered
+UNWIND [1, 1, 2, 3] AS x RETURN x, sum(x) OVER (ORDER BY x GROUPS 1 PRECEDING) AS c ORDER BY x
+----
+1|2
+1|2
+2|4
+3|5
+
+query ordered
+UNWIND [1, 2, 3] AS x RETURN x, sum(x) OVER (ORDER BY x GROUPS BETWEEN 5 FOLLOWING AND 6 FOLLOWING) AS c ORDER BY x
+----
+1|NULL
+2|NULL
+3|NULL
+
+statement error BINDER
+UNWIND [1] AS x RETURN sum(x) OVER (GROUPS 1 PRECEDING) AS c
+
+statement error PARSER
+UNWIND [1] AS x RETURN sum(x) OVER (ORDER BY x ROWS 1 PRECEDING EXCLUDE TIES) AS c
+
+# ---- CY-96 INTERSECT, EXCEPT ------------------------------------------------------------------------------
+case intersect_except_duplicates
+query
+UNWIND [1, 1, 1, 2, 3, NULL, NULL] AS x RETURN x INTERSECT UNWIND [1, 1, 3, 3, NULL, 4] AS x RETURN x
+----
+1
+3
+NULL
+
+query
+UNWIND [1, 1, 1, 2, 3, NULL, NULL] AS x RETURN x INTERSECT ALL UNWIND [1, 1, 3, 3, NULL, 4] AS x RETURN x
+----
+1
+1
+3
+NULL
+
+query
+UNWIND [1, 1, 1, 2, 3, NULL, NULL] AS x RETURN x EXCEPT UNWIND [1, 1, 3, 3, 4] AS x RETURN x
+----
+2
+NULL
+
+query
+UNWIND [1, 1, 1, 2, 3, NULL, NULL] AS x RETURN x EXCEPT ALL UNWIND [1, 3, 3, NULL, 4] AS x RETURN x
+----
+1
+1
+2
+NULL
+
+case set_operators_precedence
+query
+RETURN 1 AS x UNION ALL RETURN 2 AS x INTERSECT RETURN 2 AS x
+----
+1
+2
+
+query
+UNWIND [1, 2] AS x RETURN x EXCEPT RETURN 1 AS x UNION ALL RETURN 1 AS x
+----
+1
+2
+
+query
+UNWIND [1, 2] AS x RETURN x EXCEPT RETURN 1 AS x INTERSECT RETURN 2 AS x
+----
+1
+2
+
+case set_operators_on_graph_values
+query
+MATCH (a:A) RETURN a.id EXCEPT MATCH (a:A)-[:R]->(:B) RETURN a.id
+----
+2
+
+query
+MATCH (a:A) RETURN a INTERSECT MATCH (a:A)-[:R]->(:B) RETURN a
+----
+{_ID: 0:0, _LABEL: A, id: 1, x: 10}
+
+query
+RETURN [1, 2] AS l, {a: 1} AS s EXCEPT RETURN [1, 2] AS l, {a: 2} AS s
+----
+[1, 2]|{a: 1}
+
+query
+RETURN 1 AS x, 'a' AS y INTERSECT RETURN 1 AS p, 'a' AS q
+----
+1|a
+
+statement error BINDER
+RETURN 1 AS x EXCEPT RETURN 1 AS x, 2 AS y
+
+statement error BINDER
+RETURN 1 AS x INTERSECT RETURN 'a' AS x
+
+case set_operators_in_subqueries_and_ctes
+query
+RETURN COLLECT { UNWIND [1, 2, 2] AS x RETURN x INTERSECT ALL UNWIND [2, 2, 3] AS x RETURN x } AS l
+----
+[2, 2]
+
+query
+MATCH (a:A) RETURN a.id, VALUE { RETURN a.id AS v EXCEPT RETURN 1 AS v } AS v
+----
+1|NULL
+2|2
+
+query
+WITH c AS { UNWIND [1, 2, 3] AS x RETURN x EXCEPT RETURN 2 AS x } LOAD FROM c RETURN x
+----
+1
+3
+
+case set_operators_batch
+batch
+params v=1
+params v=2
+UNWIND [1, 2, 2] AS x RETURN x EXCEPT ALL RETURN CAST($v AS INT64) AS x
+----
+0|2
+0|2
+1|1
+1|2
+
+case set_operators_keywords_stay_names
+query
+UNWIND [1] AS intersect WITH intersect AS except RETURN except
+----
+1
+
+query
+UNWIND [1] AS transactions WITH transactions AS rows, 2 AS `of` RETURN rows, `of`
+----
+1|2
+
+# ---- CY-92 FOREACH ------------------------------------------------------------------------------------------
+case foreach_creates
+statement ok
+FOREACH (x IN [10, 11] | CREATE (:B {id: x, y: x * 2}))
+
+query
+MATCH (b:B) RETURN b.id, b.y
+----
+1|5
+10|20
+11|22
+
+case foreach_per_row_and_rows_pass_through
+query
+MATCH (a:A) FOREACH (x IN [1, 2] | CREATE (:C {id: a.id * 100 + x, x: x})) RETURN a.id
+----
+1
+2
+
+query
+MATCH (c:C) RETURN c.id, c.x
+----
+1|30
+101|1
+102|2
+201|1
+202|2
+
+case foreach_nested
+statement ok
+FOREACH (x IN [1, 2] | FOREACH (y IN [x, x * 10] | CREATE (:C {id: 1000 + y, x: x})))
+
+query
+MATCH (c:C) WHERE c.id > 1000 RETURN c.id, c.x
+----
+1001|1
+1002|2
+1010|1
+1020|2
+
+case foreach_set_is_read_after
+query
+MATCH (a:A) FOREACH (x IN [a.x + 1] | SET a.x = x) RETURN a.id, a.x
+----
+1|11
+2|21
+
+query
+MATCH (a:A) FOREACH (x IN [a.x + 1] | SET a.x = x) WITH a MATCH (a)-[:R]->(b:B) RETURN a.x, b.y
+----
+12|5
+
+case foreach_null_and_empty_list
+statement ok
+MATCH (a:A) FOREACH (x IN NULL | CREATE (:C {id: 9}))
+
+statement ok
+MATCH (a:A) FOREACH (x IN [y IN [a.x] WHERE y < 0] | CREATE (:C {id: 9}))
+
+statement ok
+MATCH (a:A) WHERE a.id > 99 FOREACH (x IN [1] | CREATE (:C {id: 9}))
+
+query
+MATCH (c:C) RETURN count(*)
+----
+1
+
+case foreach_over_path_nodes_and_rels
+statement ok
+MATCH p = (a:A {id: 1})-[:R]->(b:B) FOREACH (n IN nodes(p) | SET n.x = 99)
+
+query
+MATCH (a:A) RETURN a.id, a.x
+----
+1|99
+2|20
+
+query
+MATCH (b:B) RETURN b.id, b.y
+----
+1|5
+
+statement ok
+MATCH p = (a:A {id: 1})-[:R]->(b:B) FOREACH (r IN rels(p) | SET r.w = 70)
+
+query
+MATCH ()-[r:R]->() RETURN r.w
+----
+70
+
+case foreach_merge_and_delete
+statement ok
+FOREACH (x IN [1, 1, 5] | MERGE (:B {id: x}))
+
+query
+MATCH (b:B) RETURN b.id
+----
+1
+5
+
+statement ok
+MATCH (b:B) WHERE b.id = 5 FOREACH (x IN [1] | DETACH DELETE b)
+
+query
+MATCH (b:B) RETURN b.id
+----
+1
+
+case foreach_errors
+statement error PARSER
+FOREACH (x IN [1] | MATCH (a:A))
+
+statement error BINDER
+FOREACH (x IN [1] | CREATE (:B {id: x})) RETURN x
+
+statement error BINDER
+FOREACH (x IN 1 | CREATE (:B {id: x}))
+
+statement error BINDER
+MATCH (a:A) FOREACH (a IN [1] | CREATE (:B {id: a}))
+
+query
+RETURN 1 AS foreach
+----
+1
+
+# ---- CY-91 CALL { } ----------------------------------------------------------------------------------------
+case call_read_uncorrelated
+query
+CALL { MATCH (a:A) RETURN a.id AS i, a.x AS v } RETURN i, v
+----
+1|10
+2|20
+
+query
+UNWIND [1, 2] AS n CALL { MATCH (b:B) RETURN b.y AS y } RETURN n, y
+----
+1|5
+2|5
+
+query
+CALL { RETURN 1 AS one UNION ALL RETURN 2 AS one }
+----
+1
+2
+
+case call_read_correlated
+query
+MATCH (a:A) CALL (a) { MATCH (a)-[r:R]->(b) RETURN b.y AS y } RETURN a.id, y
+----
+1|5
+
+query
+MATCH (a:A) CALL (a) { MATCH (a)-[r:R]->(b) RETURN count(b) AS c } RETURN a.id, c
+----
+1|1
+2|0
+
+query
+UNWIND [1, 1, 2] AS n CALL (n) { UNWIND [n, n + 10] AS m RETURN m ORDER BY m DESC LIMIT 1 } RETURN n, m
+----
+1|11
+1|11
+2|12
+
+query
+MATCH (a:A) CALL (*) { RETURN a.x + 1 AS w } RETURN a.id, w
+----
+1|11
+2|21
+
+case call_nested_keeps_its_correlation
+query
+MATCH (a:A) CALL (a) { CALL (a) { MATCH (a)-[:R]->(b) RETURN b.y AS y } RETURN y + 1 AS z } RETURN a.id, z
+----
+1|6
+
+query
+MATCH (a:A) RETURN a.id, VALUE { CALL (a) { MATCH (a)-[:R]->(b) RETURN b.y AS y } RETURN y } AS v
+----
+1|5
+2|NULL
+
+query
+MATCH (a:A) CALL (a) { MATCH (a)-[:R]->(b) RETURN b.y AS y UNION ALL MATCH (a)-[:S]->(c) RETURN c.x AS y } RETURN a.id, y
+----
+1|5
+2|30
+
+case call_returned_node_is_a_node
+query
+CALL { MATCH (a:A) RETURN a } RETURN a.x
+----
+10
+20
+
+query
+CALL { MATCH (a:A) RETURN a } MATCH (a)-[:R]->(b) RETURN a.id, b.y
+----
+1|5
+
+query
+CALL { MATCH (a:A) WHERE a.id = 1 RETURN a } RETURN a
+----
+{_ID: 0:0, _LABEL: A, id: 1, x: 10}
+
+case call_write_correlated
+query
+MATCH (a:A) CALL (a) { CREATE (c:C {id: a.id + 100, x: a.x}) RETURN c } RETURN a.id, c.id, c.x
+----
+1|101|10
+2|102|20
+
+query
+MATCH (c:C) RETURN c.id
+----
+1
+101
+102
+
+case call_write_per_row_also_for_equal_rows
+statement ok
+CREATE SEQUENCE s START 500
+
+statement ok
+UNWIND [7, 7] AS n CALL (n) { CREATE (:C {id: nextval('s'), x: n}) }
+
+query
+MATCH (c:C) WHERE c.x = 7 RETURN count(*)
+----
+2
+
+case call_write_without_return_keeps_rows
+query
+MATCH (a:A) CALL (a) { CREATE (:C {id: a.id + 200, x: a.x}) } RETURN a.id
+----
+1
+2
+
+query
+MATCH (c:C) WHERE c.id > 100 RETURN c.id, c.x
+----
+201|10
+202|20
+
+case call_write_uncorrelated_runs_per_row
+statement ok
+UNWIND [1, 2, 3] AS n CALL { MERGE (:C {id: 50}) }
+
+query
+MATCH (c:C) WHERE c.id = 50 RETURN count(*)
+----
+1
+
+case call_set_is_read_after
+query
+MATCH (a:A) CALL (a) { SET a.x = a.x + 1 } RETURN a.id, a.x
+----
+1|11
+2|21
+
+query
+MATCH (a:A) CALL (a) { SET a.x = 0 RETURN a.id AS i } RETURN i, a.x
+----
+1|0
+2|0
+
+case call_write_with_aggregate
+query
+MATCH (a:A) CALL (a) { CREATE (c:C {id: a.id + 300}) RETURN count(c) AS made } RETURN a.id, made
+----
+1|1
+2|1
+
+case call_in_transactions
+statement ok
+UNWIND range(1, 10) AS n CALL (n) { CREATE (:C {id: n + 1000, x: n}) } IN TRANSACTIONS OF 3 ROWS
+
+query
+MATCH (c:C) WHERE c.id > 1000 RETURN count(*), sum(c.x)
+----
+10|55
+
+query
+UNWIND range(1, 5) AS n CALL (n) { CREATE (c:C {id: n + 2000}) RETURN c.id AS made } IN TRANSACTIONS OF 2 ROWS RETURN n, made
+----
+1|2001
+2|2002
+3|2003
+4|2004
+5|2005
+
+statement ok
+MATCH (c:C) WHERE c.id > 1000 CALL (c) { DETACH DELETE c } IN TRANSACTIONS
+
+query
+MATCH (c:C) RETURN c.id
+----
+1
+
+case call_in_transactions_batches_commit_on_their_own
+statement error
+UNWIND [1, 2, 3, 4, 1] AS n CALL (n) { CREATE (:C {id: n + 3000}) } IN TRANSACTIONS OF 2 ROWS
+
+query
+MATCH (c:C) WHERE c.id > 3000 RETURN c.id
+----
+3001
+3002
+3003
+3004
+
+case call_in_transactions_survive_a_restart
+statement ok
+UNWIND range(1, 5) AS n CALL (n) { CREATE (:C {id: n + 4000}) } IN TRANSACTIONS OF 2 ROWS
+
+reload
+
+query
+MATCH (c:C) WHERE c.id > 4000 RETURN count(*)
+----
+5
+
+case call_in_transactions_no_rows
+query
+MATCH (a:A) WHERE a.id > 100 CALL (a) { CREATE (c:C {id: a.id}) RETURN c.id AS i } IN TRANSACTIONS RETURN i
+----
+
+case call_errors
+statement error BINDER
+MATCH (a:A) CALL { MATCH (a)-[:R]->(b) WITH a, b.y AS y RETURN a.id AS i, y, nothing }
+
+statement error BINDER
+MATCH (a:A) CALL { WITH a RETURN a.id AS i } RETURN i
+
+statement error BINDER
+CALL (zz) { RETURN 1 AS one } RETURN one
+
+statement error BINDER
+MATCH (a:A) CALL (a) { RETURN a.id } RETURN a
+
+statement error BINDER
+MATCH (a:A) CALL (a) { RETURN a } RETURN a
+
+statement error BINDER
+UNWIND [1] AS n CALL { RETURN 1 AS n } RETURN n
+
+statement error BINDER
+RETURN VALUE { CALL { CREATE (:C {id: 9}) RETURN 1 AS x } RETURN x } AS v
+
+statement error BINDER
+CREATE (:C {id: 8}) WITH 1 AS one CALL { CREATE (:C {id: 9}) } IN TRANSACTIONS
+
+statement error BINDER
+UNWIND [1] AS n CALL { CREATE (:C {id: 9}) } IN TRANSACTIONS OF 0 ROWS
+
+statement error BINDER
+RETURN VALUE { CALL { RETURN 1 AS x } IN TRANSACTIONS RETURN x } AS v
+
+statement ok
+BEGIN TRANSACTION
+
+statement error
+UNWIND [1] AS n CALL { CREATE (:C {id: 9}) } IN TRANSACTIONS
+
+statement ok
+ROLLBACK
+
+case call_in_transactions_batch_size_parameter
+param n = 2
+statement ok
+UNWIND [1, 2, 3] AS i CALL (i) { CREATE (:C {id: i + 5000}) } IN TRANSACTIONS OF $n ROWS
+
+query
+MATCH (c:C) WHERE c.id > 5000 RETURN count(*)
+----
+3
+
+case call_table_functions_keep_working
+query
+CALL show_tables() RETURN count(*) > 0
+----
+True
+
+case call_batch
+batch
+params v=1
+params v=2
+MATCH (a:A) WHERE a.id = $v CALL (a) { MATCH (a)-[:S|R]->(b) RETURN label(b) AS l } RETURN a.id, l
+----
+0|1|B
+1|2|C
+
+batch
+params v=1
+params v=20
+CALL { MATCH (a:A) WHERE a.x > $v RETURN a.id AS i } RETURN i
+----
+0|1
+0|2
+
+# ---- CY-90 quantified path patterns -----------------------------------------------------------------------
+# The paths of this file's tables are short; quantified_graph has more:
+#   G(id, v)  1,1  2,2  3,3  4,4  5,1
+#   E         1->2 (w 5)  2->3 (w 0)  3->4 (w 7)  1->3 (w 2)  4->4 (w 1)  5->1 (w 9)
+#   H(id)     7          F  G1->H7 (w 3)
+case quantified_one_hop_over_tables
+query
+MATCH ((a:A)-[r:R]->(b:B)){1,3} RETURN size(r), r[1].w, a[1].id, b[1].y
+----
+1|7|1|5
+
+query
+MATCH (x:A)((a)-[r:R|S]->(b)){1}(y) RETURN x.id, label(y), y.id
+----
+1|B|1
+2|C|1
+
+query
+MATCH ((a:A)-[r:R]->(b:C)){1,3} RETURN a
+----
+
+# ---- CY-97 composite primary keys (more in test/query/composite_key_test.cpp) --------------------------------
+case composite_key_create_and_uniqueness
+statement ok
+CREATE NODE TABLE K(a INT64, b STRING, v INT64, PRIMARY KEY(a, b))
+
+statement ok
+CREATE (:K {a: 1, b: 'x', v: 10}), (:K {a: 1, b: 'y', v: 20}), (:K {a: 2, b: 'x', v: 30})
+
+query
+MATCH (k:K) RETURN k.a, k.b, k.v
+----
+1|x|10
+1|y|20
+2|x|30
+
+query
+MATCH (k:K {a: 1, b: 'y'}) RETURN k.v
+----
+20
+
+statement error
+CREATE (:K {a: 1, b: 'x', v: 99})
+
+statement error BINDER
+CREATE (:K {a: 3, v: 99})
+
+statement error
+CREATE (:K {a: 3, b: NULL, v: 99})
+
+statement error BINDER
+MATCH (k:K {a: 1, b: 'x'}) SET k.a = 5
+
+statement ok
+MATCH (k:K {a: 1, b: 'x'}) SET k.v = 11
+
+statement ok
+MATCH (k:K {a: 1, b: 'x'}) DELETE k
+
+statement ok
+CREATE (:K {a: 1, b: 'x', v: 12})
+
+query
+MATCH (k:K {a: 1, b: 'x'}) RETURN k.v
+----
+12
+
+case composite_key_is_exact
+# Keys whose texts would read alike without their lengths.
+statement ok
+CREATE NODE TABLE K(a STRING, b STRING, PRIMARY KEY(a, b))
+
+statement ok
+CREATE (:K {a: 'x', b: 'y:z'}), (:K {a: 'x:y', b: 'z'}), (:K {a: '', b: 'x'}), (:K {a: 'x', b: ''})
+
+query
+MATCH (k:K) RETURN count(*)
+----
+4
+
+statement error
+CREATE (:K {a: 'x:y', b: 'z'})
+
+case composite_key_merge
+statement ok
+CREATE NODE TABLE K(a INT64, b STRING, v INT64, PRIMARY KEY(a, b))
+
+query
+UNWIND [1, 1, 2] AS i MERGE (k:K {a: i, b: 'x'}) ON CREATE SET k.v = 1 ON MATCH SET k.v = 2 RETURN k.a, k.v
+----
+1|1
+1|2
+2|1
+
+statement ok
+MERGE (k:K {a: 1, b: 'x'}) SET k.v = 7
+
+query
+MATCH (k:K) RETURN k.a, k.b, k.v
+----
+1|x|7
+2|x|1
+
+statement error BINDER
+MERGE (k:K {a: 1})
+
+case composite_key_rels
+statement ok
+CREATE NODE TABLE K(a INT64, b STRING, PRIMARY KEY(a, b))
+
+statement ok
+CREATE REL TABLE KR(FROM K TO K, w INT64)
+
+statement ok
+CREATE (:K {a: 1, b: 'x'}), (:K {a: 1, b: 'y'})
+
+statement ok
+MATCH (m:K {a: 1, b: 'x'}), (n:K {a: 1, b: 'y'}) CREATE (m)-[:KR {w: 3}]->(n)
+
+query
+MATCH (m:K)-[r:KR]->(n:K) RETURN m.b, n.b, r.w
+----
+x|y|3
+
+query
+MATCH (m:K {b: 'x'})-[:KR*1..2]->(n) RETURN n.b
+----
+y
+
+statement ok
+MATCH (m:K {a: 1, b: 'y'}) DETACH DELETE m
+
+query
+MATCH (m:K)-[r:KR]->(n:K) RETURN count(*)
+----
+0
+
+case composite_key_batch
+statement ok
+CREATE NODE TABLE K(a INT64, b STRING, v INT64, PRIMARY KEY(a, b))
+
+statement ok
+CREATE (:K {a: 1, b: 'x', v: 10}), (:K {a: 2, b: 'x', v: 20})
+
+batch
+params i=1
+params i=2
+MATCH (k:K {a: $i, b: 'x'}) RETURN k.v
+----
+0|10
+1|20
+
+case composite_key_rules
+statement ok
+CREATE NODE TABLE Two(a INT64, b INT64, PRIMARY KEY(a, b))
+
+statement error BINDER
+CREATE NODE TABLE F(a INT64, b DOUBLE, PRIMARY KEY(a, b))
+
+statement error BINDER
+CREATE NODE TABLE F(a INT64, b INT64, PRIMARY KEY(a, a))
+
+statement error BINDER
+CREATE NODE TABLE F(a INT64, b INT64, PRIMARY KEY(a, c))
+
+statement error PARSER
+CREATE NODE TABLE F(a INT64 PRIMARY KEY, b INT64, PRIMARY KEY(a, b))
+
+statement error BINDER
+CREATE NODE TABLE F(a INT64, b INT64, vf INT64, vt INT64, PRIMARY KEY(a, b), VALID TIME (vf, vt))
+
+statement error BINDER
+CREATE NODE TABLE F(a INT64, b INT64, PRIMARY KEY(a, b)) WITH SYSTEM VERSIONING
+
+statement error BINDER
+ALTER TABLE Two ADD SYSTEM VERSIONING
+
+statement error BINDER
+CREATE REL TABLE F(FROM Two TO Two, ts TIMESTAMP, EVENT TIME (ts))
+
+statement error BINDER
+ALTER TABLE Two DROP a
+
+query
+CALL TABLE_INFO('Two') RETURN name, `primary key`
+----
+a|True
+b|True
+

@@ -1,0 +1,32 @@
+name	kind	size	rows	verdict	ref_cold_ms	ref_warm_ms	ref_p5	ref_p95	ours_cold_ms	ours_warm_ms	ours_p5	ours_p95	ours_wall_or_single_ms	speedup
+is1_profile	query	1	1	reference only	5.370	0.745	0.660	0.812	n/a	n/a	n/a	n/a	n/a	n/a
+is2_recent_comments	query	1	10	reference only	28.900	18.655	18.116	20.616	n/a	n/a	n/a	n/a	n/a	n/a
+is3_friends	query	1	920	reference only	6.900	2.135	2.075	2.562	n/a	n/a	n/a	n/a	n/a	n/a
+is4_message	query	1	1	reference only	3.070	0.205	0.180	0.231	n/a	n/a	n/a	n/a	n/a	n/a
+is5_creator	query	1	1	reference only	5.520	1.305	1.131	1.423	n/a	n/a	n/a	n/a	n/a	n/a
+is6_forum	query	1	1	reference only	13.290	8.840	7.511	9.697	n/a	n/a	n/a	n/a	n/a	n/a
+is7_replies	query	1	14	reference only	9.250	4.000	3.668	4.128	n/a	n/a	n/a	n/a	n/a	n/a
+ic1_friends_by_name	query	1	20	reference only	18.050	9.035	8.378	10.114	n/a	n/a	n/a	n/a	n/a	n/a
+ic2_recent_friend_posts	query	1	20	reference only	38.720	27.045	23.469	28.845	n/a	n/a	n/a	n/a	n/a	n/a
+ic4_tags_in_window	query	1	10	reference only	25.890	12.485	11.110	13.096	n/a	n/a	n/a	n/a	n/a	n/a
+ic5_new_groups	query	1	20	reference only	213.370	175.230	166.023	182.458	n/a	n/a	n/a	n/a	n/a	n/a
+ic7_recent_likers	query	1	20	reference only	39.840	35.390	33.724	43.011	n/a	n/a	n/a	n/a	n/a	n/a
+ic8_recent_replies	query	1	20	reference only	13.790	7.325	6.521	7.702	n/a	n/a	n/a	n/a	n/a	n/a
+ic9_fof_comments	query	1	20	reference only	113.870	86.365	77.800	96.019	n/a	n/a	n/a	n/a	n/a	n/a
+ic11_job_referral	query	1	10	reference only	16.760	7.185	6.447	8.227	n/a	n/a	n/a	n/a	n/a	n/a
+ic13_shortest_path	query	1	1	reference only	10.000	1.995	1.641	2.173	n/a	n/a	n/a	n/a	n/a	n/a
+agg_messages_per_country	query	1	20	reference only	42.600	42.730	36.438	44.491	n/a	n/a	n/a	n/a	n/a	n/a
+agg_posts_per_language_month	query	1	3	reference only	12.290	3.055	2.804	3.513	n/a	n/a	n/a	n/a	n/a	n/a
+agg_tag_class_popularity	query	1	10	reference only	14.270	5.540	5.212	7.238	n/a	n/a	n/a	n/a	n/a	n/a
+join_knows_two_hop_count	query	1	1	reference only	4.160	1.555	1.294	2.412	n/a	n/a	n/a	n/a	n/a	n/a
+is1_batch	batch	1		reference only		0.730	0.622	1.000		n/a	n/a	n/a	n/a	n/a
+is1_batch	batch	16		reference only		8.700	7.899	8.862		n/a	n/a	n/a	n/a	n/a
+is1_batch	batch	256		reference only		130.830	130.821	137.166		n/a	n/a	n/a	n/a	n/a
+is1_batch	batch	4096		reference only		2709.380	2661.248	2845.802		n/a	n/a	n/a	n/a	n/a
+is3_batch	batch	1		reference only		0.730	0.649	0.946		n/a	n/a	n/a	n/a	n/a
+is3_batch	batch	16		reference only		16.480	16.354	16.786		n/a	n/a	n/a	n/a	n/a
+is3_batch	batch	256		reference only		247.360	239.890	249.592		n/a	n/a	n/a	n/a	n/a
+is3_batch	batch	4096		reference only		3631.860	3511.998	3949.002		n/a	n/a	n/a	n/a	n/a
+ic2_batch	batch	1		reference only		1.470	1.398	1.605		n/a	n/a	n/a	n/a	n/a
+ic2_batch	batch	16		reference only		131.040	126.936	131.769		n/a	n/a	n/a	n/a	n/a
+ic2_batch	batch	256		reference only		1846.710	1745.712	1886.895		n/a	n/a	n/a	n/a	n/a

@@ -1,0 +1,7 @@
+# Parameters of the SF10 query files that differ from SF1: <query> <parameter> = <literal>
+is4 messageId = 4947802324993
+is5 messageId = 4947802324993
+is6 messageId = 4947802324993
+is7 messageId = 7696602444541
+bi20 company = 'Jet_Konnect'
+bi20 person2 = 2199023256816

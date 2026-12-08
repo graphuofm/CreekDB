@@ -1,0 +1,77 @@
+# Synthetic social graph (benchmark/datagen): point lookups, 1-3 hops, scans, aggregations, top-k,
+# joins, variable-length and shortest paths (BM-01 style on controllable scale and skew; BM-05 for
+# the recursive queries; BM-10 for point lookups). Scale with --dataset, e.g.
+#   bench --dataset "generated persons=10000000 degree=10 skew=0.8 seed=42" social.bench
+dataset generated persons=1000000 degree=10 skew=0.8 seed=42
+
+query point_lookup
+param id = 4242
+MATCH (p:Person) WHERE p.id = $id RETURN p.firstName, p.lastName, p.age
+
+query one_hop
+param id = 4242
+MATCH (p:Person)-[:Knows]->(f:Person) WHERE p.id = $id RETURN f.id, f.firstName
+
+query one_hop_in
+param id = 4242
+MATCH (p:Person)<-[:Knows]-(f:Person) WHERE p.id = $id RETURN count(*)
+
+query two_hop_distinct
+param id = 4242
+MATCH (p:Person)-[:Knows]->(:Person)-[:Knows]->(f:Person) WHERE p.id = $id RETURN count(DISTINCT f.id)
+
+query three_hop_count
+param id = 4242
+MATCH (p:Person)-[:Knows]->(:Person)-[:Knows]->(:Person)-[:Knows]->(f:Person) WHERE p.id = $id RETURN count(*)
+
+query scan_filter_count
+MATCH (p:Person) WHERE p.age > 40 AND p.score < 10.0 RETURN count(*)
+
+query scan_group_by
+MATCH (p:Person) RETURN p.gender, p.lastName, count(*), avg(p.score), min(p.age), max(p.age)
+
+query join_group_city
+MATCH (p:Person)-[:LivesIn]->(c:City) RETURN c.country, count(*), avg(p.age)
+
+query edge_scan_aggregate
+MATCH (a:Person)-[k:Knows]->(b:Person) RETURN a.gender, b.gender, count(*), avg(k.weight)
+
+query top_k ordered
+MATCH (p:Person) RETURN p.id, p.score ORDER BY p.score DESC, p.id LIMIT 10
+
+query in_degree_top ordered
+MATCH (p:Person)<-[:Knows]-(:Person) RETURN p.id, count(*) AS d ORDER BY d DESC, p.id LIMIT 10
+
+query likes_creators
+param id = 4242
+MATCH (p:Person)-[:Likes]->(:Post)-[:HasCreator]->(c:Person) WHERE p.id = $id RETURN c.id, count(*)
+
+query friends_posts_by_language
+param id = 4242
+MATCH (p:Person)-[:Knows]->(:Person)<-[:HasCreator]-(post:Post) WHERE p.id = $id RETURN post.language, count(*)
+
+query var_length_1_3
+param id = 4242
+MATCH (a:Person)-[:Knows*1..3]->(b:Person) WHERE a.id = $id RETURN count(*)
+
+query shortest_path
+param a = 1
+param b = 2
+MATCH (x:Person)-[e:Knows* SHORTEST 1..8]->(y:Person) WHERE x.id = $a AND y.id = $b RETURN length(e)
+
+query triangles_sample
+MATCH (a:Person)-[:Knows]->(b:Person)-[:Knows]->(c:Person)-[:Knows]->(a) WHERE a.id < 20000 RETURN count(*)
+
+# Batch curves: N parameter sets of one prepared query; ours with executeBatch and one by one,
+# LadybugDB one by one. Ids are spread over the id range (every 7th person).
+batch point_lookup_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) WHERE p.id % 7 = 3 RETURN p.id AS id ORDER BY p.id LIMIT 10000
+MATCH (p:Person) WHERE p.id = $id RETURN p.firstName, p.age
+
+batch one_hop_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) WHERE p.id % 7 = 3 RETURN p.id AS id ORDER BY p.id LIMIT 10000
+MATCH (p:Person)-[:Knows]->(f:Person) WHERE p.id = $id RETURN f.id
+
+batch two_hop_count_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) WHERE p.id % 7 = 3 RETURN p.id AS id ORDER BY p.id LIMIT 10000
+MATCH (p:Person)-[:Knows]->(:Person)-[:Knows]->(f:Person) WHERE p.id = $id RETURN count(*)

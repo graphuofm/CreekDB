@@ -1,0 +1,45 @@
+name	kind	size	rows	verdict	ref_cold_ms	ref_warm_ms	ref_p5	ref_p95	ours_cold_ms	ours_warm_ms	ours_p5	ours_p95	ours_wall_or_single_ms	speedup	gpu_before	gpu_after
+is1_profile	query	1	1	verified	5.740	0.575	0.494	0.879	55.334	0.752	0.719	0.782	1.011	0.77	0% 10684MiB 4p	21% 10708MiB 4p
+is2_recent_comments	query	1	10	MISMATCH (not timed)	25.370	15.920	15.604	16.880	136.605	n/a	n/a	n/a	n/a	n/a	0% 10708MiB 4p	52% 10710MiB 4p
+is3_friends	query	1	920	verified	7.160	1.995	1.908	2.334	27.083	0.901	0.888	0.920	1.403	2.21	5% 10710MiB 4p	15% 10710MiB 4p
+is4_message	query	1	1	verified	2.900	0.160	0.124	0.222	52.259	0.383	0.378	0.397	0.404	0.42	0% 10710MiB 4p	0% 10710MiB 4p
+is5_creator	query	1	1	verified	4.500	1.075	0.939	1.526	63.192	0.469	0.460	0.514	0.569	2.29	0% 10710MiB 4p	0% 10710MiB 4p
+is6_forum	query	1	1	verified	13.460	6.545	6.013	7.087	117.280	0.741	0.735	0.768	0.906	8.84	0% 10710MiB 4p	54% 10710MiB 4p
+is7_replies	query	1	14	verified	8.660	3.095	2.304	3.359	111.388	1.228	1.218	1.250	1.370	2.52	2% 10710MiB 4p	32% 10710MiB 4p
+ic1_friends_by_name	query	1	20	verified	21.320	8.680	8.075	9.720	33.226	2.347	2.323	2.390	2.433	3.70	0% 10710MiB 4p	0% 10712MiB 4p
+ic2_recent_friend_posts	query	1	20	verified	33.800	22.125	21.156	26.076	63.233	1.795	1.769	1.824	1.979	12.33	0% 10712MiB 4p	0% 10712MiB 4p
+ic4_tags_in_window	query	1	10	verified	25.030	11.365	10.341	12.150	77.923	2.479	2.444	2.508	2.545	4.59	0% 10712MiB 4p	6% 10718MiB 4p
+ic5_new_groups	query	1	20	verified	211.870	180.635	177.984	189.501	88.087	4.831	4.815	4.863	4.895	37.39	0% 10718MiB 4p	21% 10718MiB 4p
+ic7_recent_likers	query	1	20	verified	40.790	31.895	31.479	34.449	69.502	1.023	1.003	1.049	1.167	31.19	0% 10718MiB 4p	32% 10718MiB 4p
+ic8_recent_replies	query	1	20	verified	14.550	6.570	6.279	7.365	110.290	1.232	1.226	1.240	1.337	5.33	0% 10718MiB 4p	0% 10718MiB 4p
+ic9_fof_comments	query	1	20	verified	107.810	76.035	73.526	86.320	92.684	3.563	3.521	3.601	3.636	21.34	0% 10718MiB 4p	42% 10718MiB 4p
+ic11_job_referral	query	1	10	verified	18.750	6.645	6.462	7.411	45.161	2.456	2.449	2.476	2.576	2.71	0% 10718MiB 4p	0% 10718MiB 4p
+ic13_shortest_path	query	1	1	verified	11.540	1.990	1.798	2.520	16.818	1.003	0.972	1.020	1.039	1.98	0% 10718MiB 4p	0% 10718MiB 4p
+agg_messages_per_country	query	1	20	verified	40.160	32.500	26.946	36.281	34.157	1.916	1.891	1.950	1.951	16.96	0% 10718MiB 4p	0% 10718MiB 4p
+agg_posts_per_language	query	1	3	verified	12.960	2.805	2.634	3.294	15.352	2.921	2.907	2.970	3.024	0.96	0% 10718MiB 4p	0% 10720MiB 4p
+agg_tag_class_popularity	query	1	10	verified	14.830	5.315	5.198	6.136	55.089	2.695	2.675	2.721	2.729	1.97	0% 10720MiB 4p	13% 10720MiB 4p
+join_knows_two_hop_count	query	1	1	verified	3.880	1.125	1.073	1.351	14.842	3.859	3.832	3.894	3.876	0.29	25% 10969MiB 4p	15% 10720MiB 4p
+is1_batch	batch	1		verified		0.750	0.498	1.218		0.657	0.643	0.698	0.666	1.14	24% 10720MiB 4p	24% 10720MiB 4p
+is1_batch	batch	10		verified		4.610	4.466	4.727		0.663	0.662	0.692	6.270	6.96	9% 10720MiB 4p	3% 10720MiB 4p
+is1_batch	batch	100		verified		43.460	42.740	44.333		0.716	0.703	0.739	60.680	60.71	0% 10720MiB 4p	21% 10720MiB 4p
+is1_batch	batch	1000		verified		440.080	436.705	470.041		7.279	2.145	7.388	2478.707	60.45	7% 10963MiB 5p	39% 10720MiB 4p
+is1_batch	batch	10000		verified (9892 distinct sets, cycled)		5189.150	4690.199	5189.744		5.347	5.287	5.559	8660.221	970.41	0% 10720MiB 4p	37% 10720MiB 4p
+is4_batch	batch	1		verified		0.190	0.172	0.199		0.442	0.431	0.502	0.426	0.43	4% 10720MiB 4p	4% 10720MiB 4p
+is4_batch	batch	10		verified		1.390	1.390	1.426		0.451	0.445	0.481	4.238	3.08	24% 10720MiB 4p	24% 10720MiB 4p
+is4_batch	batch	100		MISMATCH (not timed)		22.290	21.408	22.596		n/a	n/a	n/a	n/a	n/a	0% 10720MiB 4p	0% 10720MiB 4p
+is4_batch	batch	1000		MISMATCH (not timed)		150.270	147.588	152.826		n/a	n/a	n/a	n/a	n/a	0% 10720MiB 4p	0% 10720MiB 4p
+is4_batch	batch	10000		MISMATCH (not timed)		1466.220	1453.746	1529.958		n/a	n/a	n/a	n/a	n/a	0% 10720MiB 4p	0% 10720MiB 4p
+is3_batch	batch	1		verified		0.590	0.500	0.752		0.468	0.463	0.495	0.414	1.26	0% 10720MiB 4p	0% 10720MiB 4p
+is3_batch	batch	10		verified		6.670	6.517	6.670		0.658	0.649	0.698	4.610	10.13	0% 10720MiB 4p	0% 10720MiB 4p
+is3_batch	batch	100		verified		65.000	64.658	65.297		1.858	1.828	1.903	47.159	34.98	0% 10720MiB 4p	5% 10720MiB 4p
+is3_batch	batch	1000		verified		752.360	746.699	761.225		14.045	14.037	14.173	478.133	53.57	0% 10720MiB 4p	33% 10720MiB 4p
+is3_batch	batch	10000		verified (9892 distinct sets, cycled)		6565.420	6458.158	6766.372		123.204	122.901	123.207	7774.219	53.29	2% 11029MiB 5p	99% 10961MiB 5p
+friends_of_friends_batch	batch	1		verified		2.410	2.104	4.336		0.576	0.572	0.613	0.314	4.19	54% 10961MiB 5p	12% 10961MiB 5p
+friends_of_friends_batch	batch	10		verified		53.840	53.462	55.307		1.556	1.552	1.593	9.647	34.60	0% 10961MiB 5p	0% 10961MiB 5p
+friends_of_friends_batch	batch	100		verified		513.410	510.188	530.555		3.291	3.274	3.349	97.441	156.01	0% 10720MiB 4p	61% 10720MiB 4p
+friends_of_friends_batch	batch	1000		verified		7525.190	7224.824	7622.012		19.166	19.141	19.206	8871.440	392.62	0% 10720MiB 4p	99% 11212MiB 6p
+friends_of_friends_batch	batch	10000		verified (9892 distinct sets, cycled)		60625.640	60312.368	70558.364		162.737	161.902	162.778	9469.702	372.54	0% 10720MiB 4p	58% 12736MiB 4p
+ic2_batch	batch	1		verified		1.580	1.391	2.120		0.652	0.643	0.757	0.392	2.42	0% 12736MiB 4p	0% 12736MiB 4p
+ic2_batch	batch	10		verified		64.050	62.808	64.158		1.178	1.149	1.277	7.795	54.39	0% 12736MiB 4p	0% 12736MiB 4p
+ic2_batch	batch	100		verified		539.160	527.514	554.766		2.163	2.161	2.172	98.827	249.22	0% 12736MiB 4p	13% 12736MiB 4p
+ic2_batch	batch	1000		verified		4890.310	4880.086	4935.580		9.703	9.629	9.801	788.834	504.02	0% 12736MiB 4p	35% 12736MiB 4p

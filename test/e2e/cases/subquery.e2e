@@ -1,0 +1,941 @@
+# RL-01 VALUE { }, RL-02 COLLECT { } and x IN COLLECT { }, RL-03 WITH name AS { }. Answers worked out by
+# hand from the tables below, not taken from the engine.
+#
+#   T(id, v, g)  1,10,1  2,20,1  3,NULL,2  4,40,3
+#   S(id, v, g)  1,10,1  2,NULL,1  3,30,2  4,40,NULL
+#   TS           1->1  1->2  2->3  4->4
+#   E(id, v)     empty
+#   V(id, x, [vf, vt))  1,10,[0,5)  2,20,[3,8)  3,30,[6,inf)
+setup
+CREATE NODE TABLE T(id INT64, v INT64, g INT64, PRIMARY KEY(id));
+CREATE NODE TABLE S(id INT64, v INT64, g INT64, PRIMARY KEY(id));
+CREATE REL TABLE TS(FROM T TO S);
+CREATE NODE TABLE E(id INT64, v INT64, PRIMARY KEY(id));
+CREATE NODE TABLE V(id INT64, x INT64, vf INT64, vt INT64, PRIMARY KEY(id), VALID TIME (vf, vt));
+CREATE (:T {id: 1, v: 10, g: 1}), (:T {id: 2, v: 20, g: 1}), (:T {id: 3, g: 2}), (:T {id: 4, v: 40, g: 3});
+CREATE (:S {id: 1, v: 10, g: 1}), (:S {id: 2, g: 1}), (:S {id: 3, v: 30, g: 2}), (:S {id: 4, v: 40});
+MATCH (t:T), (s:S) WHERE (t.id = 1 AND s.id = 1) OR (t.id = 1 AND s.id = 2) OR (t.id = 2 AND s.id = 3) OR (t.id = 4 AND s.id = 4) CREATE (t)-[:TS]->(s);
+CREATE (:V {id: 1, x: 10, vf: 0, vt: 5}), (:V {id: 2, x: 20, vf: 3, vt: 8}), (:V {id: 3, x: 30, vf: 6});
+end
+
+# ---- RL-01 uncorrelated ---------------------------------------------------------------------------
+case value_one_row
+query
+RETURN VALUE { MATCH (s:S) WHERE s.id = 3 RETURN s.v } AS x
+----
+30
+
+query
+MATCH (t:T) WHERE t.v > VALUE { MATCH (s:S) WHERE s.id = 1 RETURN s.v } RETURN t.id
+----
+2
+4
+
+case value_no_rows_is_null
+query
+RETURN VALUE { MATCH (s:S) WHERE s.id = 99 RETURN s.v } AS x
+----
+NULL
+
+query
+RETURN VALUE { MATCH (e:E) RETURN e.v } AS x, VALUE { MATCH (e:E) RETURN count(*) } AS c, VALUE { MATCH (e:E) RETURN sum(e.v) } AS m
+----
+NULL|0|NULL
+
+case value_more_rows_is_an_error
+statement error RUNTIME
+RETURN VALUE { MATCH (s:S) RETURN s.v } AS x
+
+statement error RUNTIME
+MATCH (t:T) RETURN VALUE { MATCH (s:S) WHERE s.g = t.g RETURN s.v } AS x
+
+statement error BINDER
+RETURN VALUE { MATCH (s:S) RETURN s.v, s.g } AS x
+
+statement error BINDER
+RETURN VALUE { CREATE (:E {id: 1}) RETURN 1 AS one } AS x
+
+query
+MATCH (t:T) WHERE t.id > 2 RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g RETURN s.v } AS x
+----
+3|30
+4|NULL
+
+case value_next_to_aggregates
+query
+MATCH (t:T) RETURN sum(t.v) * VALUE { MATCH (s:S) RETURN count(*) } AS x
+----
+280
+
+query
+MATCH (t:T) WITH t.g AS g, sum(t.v) AS total WHERE total > VALUE { MATCH (s:S) RETURN min(s.v) } RETURN g, total
+----
+1|30
+3|40
+
+query
+MATCH (t:T) RETURN sum(VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v }) AS x
+----
+80
+
+# ---- RL-01 correlated -----------------------------------------------------------------------------
+case value_correlated_aggregate
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN count(*) } AS c, VALUE { MATCH (t)-[:TS]->(s) RETURN sum(s.v) } AS m
+----
+1|2|10
+2|1|30
+3|0|NULL
+4|1|40
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN count(*) + 1 } AS c
+----
+1|3
+2|2
+3|1
+4|2
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g RETURN max(s.v) } AS m
+----
+1|10
+2|10
+3|30
+4|NULL
+
+query
+MATCH (t:T) WHERE t.v = VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v } RETURN t.id
+----
+1
+4
+
+case value_correlated_limit
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN s.id ORDER BY s.id DESC LIMIT 1 } AS top
+----
+1|2
+2|3
+3|NULL
+4|4
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN s.id ORDER BY s.id SKIP 1 LIMIT 1 } AS second
+----
+1|2
+2|NULL
+3|NULL
+4|NULL
+
+case value_correlated_through_with
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WITH s.g AS g, sum(s.v) AS total WHERE g = t.g RETURN total } AS x
+----
+1|10
+2|10
+3|30
+4|NULL
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g WITH count(*) AS c RETURN c + t.v } AS x
+----
+1|12
+2|22
+3|NULL
+4|40
+
+query
+MATCH (t:T) RETURN t.id, VALUE { RETURN t.v + 1 } AS x
+----
+1|11
+2|21
+3|NULL
+4|41
+
+query
+MATCH (t:T) WITH t, t.v * 2 AS d RETURN t.id, VALUE { MATCH (s:S) WHERE s.v * 2 = d RETURN s.id } AS x
+----
+1|1
+2|NULL
+3|NULL
+4|4
+
+case value_correlated_list_key
+query
+UNWIND [[1, 2], [3], []] AS l RETURN size(l), VALUE { UNWIND l AS x RETURN sum(x) } AS total
+----
+2|3
+1|3
+0|NULL
+
+case value_nested
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g AND s.v IN COLLECT { MATCH (u:T) WHERE u.g = s.g RETURN u.v } RETURN count(*) } AS c
+----
+1|1
+2|1
+3|0
+4|0
+
+query
+MATCH (t:T) WHERE t.id = 1 RETURN VALUE { MATCH (s:S) WHERE s.id = t.id RETURN VALUE { MATCH (u:T) WHERE u.id = s.id RETURN u.v + t.v + s.v } } AS x
+----
+30
+
+# ---- under OPTIONAL MATCH ---------------------------------------------------------------------------
+case subquery_optional_match
+query
+MATCH (t:T) OPTIONAL MATCH (t)-[:TS]->(s) RETURN t.id, s.id, VALUE { MATCH (u:T)-[:TS]->(s) RETURN count(*) } AS c
+----
+1|1|1
+1|2|1
+2|3|1
+3|NULL|0
+4|4|1
+
+query
+MATCH (t:T) OPTIONAL MATCH (t)-[:TS]->(s) WHERE s.v = VALUE { MATCH (x:S) RETURN max(x.v) } RETURN t.id, s.id
+----
+1|NULL
+2|NULL
+3|NULL
+4|4
+
+query
+MATCH (t:T) RETURN t.id, VALUE { OPTIONAL MATCH (t)-[:TS]->(s) RETURN count(s) } AS c
+----
+1|2
+2|1
+3|0
+4|1
+
+query
+MATCH (t:T) OPTIONAL MATCH (t)-[:TS]->(s) WHERE s.v IN COLLECT { MATCH (x:T) RETURN x.v } RETURN t.id, s.id
+----
+1|1
+2|NULL
+3|NULL
+4|4
+
+# ---- temporal ---------------------------------------------------------------------------------------
+case subquery_at_valid_time
+query
+AT VALID TIME 4 MATCH (v:V) RETURN v.id, VALUE { MATCH (w:V) RETURN sum(w.x) } AS total
+----
+1|30
+2|30
+
+query
+MATCH (v:V) AT VALID TIME 7 RETURN v.id, VALUE { MATCH (w:V) AT VALID TIME 4 RETURN sum(w.x) } AS total
+----
+2|30
+3|30
+
+query
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (w:V) AT VALID TIME 1 RETURN w.x } AS r
+----
+1|true
+2|false
+3|NULL
+4|false
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (w:V) AT VALID TIME t.id RETURN sum(w.x) } AS total
+----
+1|10
+2|10
+3|30
+4|30
+
+query
+WITH alive AS { MATCH (w:V) AT VALID TIME 4 RETURN w.id AS id } LOAD FROM alive RETURN count(*)
+----
+2
+
+# ---- writing queries (the plan without late materialization) ----------------------------------------
+case subquery_in_update
+statement ok
+MATCH (t:T) SET t.g = VALUE { MATCH (t)-[:TS]->(s) RETURN count(*) }
+
+query
+MATCH (t:T) RETURN t.id, t.g
+----
+1|2
+2|1
+3|0
+4|1
+
+statement ok
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) WHERE s.v IS NOT NULL RETURN s.v } SET t.v = 0
+
+query
+MATCH (t:T) RETURN t.id, t.v
+----
+1|10
+2|0
+3|NULL
+4|40
+
+statement ok
+CREATE (:E {id: 1, v: VALUE { MATCH (s:S) RETURN max(s.v) }})
+
+query
+MATCH (e:E) RETURN e.id, e.v
+----
+1|40
+
+# ---- RL-02: three-valued IN -------------------------------------------------------------------------
+case in_set_with_null
+query
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (s:S) RETURN s.v } AS r, NOT t.v IN COLLECT { MATCH (s:S) RETURN s.v } AS n
+----
+1|true|false
+2|NULL|NULL
+3|NULL|NULL
+4|true|false
+
+query
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) RETURN s.v } RETURN t.id
+----
+1
+4
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) RETURN s.v } RETURN t.id
+----
+
+case in_set_without_null
+query
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (s:S) WHERE s.v IS NOT NULL RETURN s.v } AS r
+----
+1|true
+2|false
+3|NULL
+4|true
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) WHERE s.v IS NOT NULL RETURN s.v } RETURN t.id
+----
+2
+
+case in_empty_set
+query
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (e:E) RETURN e.v } AS r
+----
+1|false
+2|false
+3|false
+4|false
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (e:E) RETURN e.v } RETURN t.id
+----
+1
+2
+3
+4
+
+query
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (e:E) RETURN e.v } RETURN t.id
+----
+
+case in_correlated
+query
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (s:S) WHERE s.g = t.g RETURN s.v } AS r
+----
+1|true
+2|NULL
+3|NULL
+4|false
+
+query
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) WHERE s.g = t.g RETURN s.v } RETURN t.id
+----
+1
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) WHERE s.g = t.g RETURN s.v } RETURN t.id
+----
+4
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (t)-[:TS]->(s) RETURN s.v } RETURN t.id
+----
+2
+3
+
+case in_other_forms
+# The value on the left is any expression; the sides are compared as = would; whole nodes by id.
+query
+MATCH (t:T) WHERE (t.v + 10) IN COLLECT { MATCH (s:S) RETURN s.v } RETURN t.id
+----
+2
+
+query
+MATCH (t:T) WHERE (t.v * 1.0) IN COLLECT { MATCH (s:S) RETURN s.v } RETURN t.id
+----
+1
+4
+
+query
+MATCH (s:S) WHERE s IN COLLECT { MATCH (:T)-[:TS]->(x) RETURN x } RETURN s.id
+----
+1
+2
+3
+4
+
+query
+RETURN 30 IN COLLECT { MATCH (s:S) RETURN s.v } AS a, NULL IN COLLECT { MATCH (e:E) RETURN e.v } AS b, NULL IN COLLECT { MATCH (s:S) RETURN s.v } AS c
+----
+true|false|NULL
+
+query
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) WHERE s.id = 1 RETURN s.v UNION ALL MATCH (s:S) WHERE s.id = 4 RETURN s.v } RETURN t.id
+----
+1
+4
+
+query
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) WITH s.g AS g, max(s.v) AS m WHERE g = 1 RETURN m } OR t.id = 4 RETURN t.id
+----
+1
+4
+
+statement error BINDER
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) RETURN s.v, s.g } RETURN t.id
+
+statement error BINDER
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) RETURN collect(s.v) } RETURN t.id
+
+# ---- RL-02: lists -----------------------------------------------------------------------------------
+case collect_list
+query
+RETURN COLLECT { MATCH (s:S) WHERE s.v IS NOT NULL RETURN s.v ORDER BY s.v DESC } AS l
+----
+[40,30,10]
+
+query
+RETURN size(COLLECT { MATCH (s:S) RETURN s.v }) AS n, size(COLLECT { MATCH (e:E) RETURN e.v }) AS empty
+----
+4|0
+
+query
+RETURN COLLECT { MATCH (e:E) RETURN e.v } AS l
+----
+[]
+
+query
+MATCH (t:T) RETURN t.id, size(COLLECT { MATCH (t)-[:TS]->(s) RETURN s.v }) AS n
+----
+1|2
+2|1
+3|0
+4|1
+
+query
+MATCH (t:T) WHERE t.id < 3 RETURN t.id, COLLECT { MATCH (s:S) WHERE s.id >= t.id AND s.v IS NOT NULL RETURN s.id ORDER BY s.id DESC LIMIT 2 } AS l
+----
+1|[4,3]
+2|[4,3]
+
+query
+RETURN list_element(COLLECT { MATCH (s:S) WHERE s.id <= 2 RETURN s.v ORDER BY s.id DESC }, 1) IS NULL AS first_is_null
+----
+true
+
+# ---- RL-03 ------------------------------------------------------------------------------------------
+case cte_basic
+query colnames
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.id AS id, s.v AS v } LOAD FROM big RETURN id, v
+----
+id|v
+3|30
+4|40
+
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.id AS id, s.v AS v } LOAD FROM big WHERE v > 30 RETURN id
+----
+4
+
+query
+WITH unused AS { MATCH (s:S) RETURN s.id / 0 AS bad } RETURN 1 AS one
+----
+1
+
+query
+WITH u AS { MATCH (s:S) WHERE s.id = 1 RETURN s.v AS x UNION ALL MATCH (s:S) WHERE s.id = 3 RETURN s.v AS x } LOAD FROM u RETURN sum(x)
+----
+40
+
+case cte_chain
+query
+WITH a AS { MATCH (s:S) RETURN s.id AS id, s.v AS v }, b AS { LOAD FROM a WHERE v IS NOT NULL RETURN id, v * 2 AS d }, c AS { LOAD FROM b WHERE d > 20 RETURN id } LOAD FROM c RETURN id
+----
+3
+4
+
+query
+WITH a AS { RETURN 1 AS x } WITH b AS { LOAD FROM a RETURN x + 1 AS y } LOAD FROM b RETURN y
+----
+2
+
+case cte_read_many_times
+# random() differs per evaluation, so equal values mean one computation.
+query
+WITH r AS { UNWIND [1, 2, 3] AS x RETURN x, random() AS y } LOAD FROM r WITH x AS x1, y AS y1 LOAD FROM r WHERE x = x1 RETURN x, y = y1
+----
+1|true
+2|true
+3|true
+
+query
+WITH r AS { UNWIND [1, 2, 3] AS x RETURN random() AS y } LOAD FROM r RETURN y = VALUE { LOAD FROM r RETURN max(y) } OR y < VALUE { LOAD FROM r RETURN max(y) } AS ok
+----
+true
+true
+true
+
+query
+WITH r AS { MATCH (s:S) RETURN s.v AS v } LOAD FROM r WITH count(*) AS a LOAD FROM r WITH a, count(*) AS b LOAD FROM r RETURN a, b, count(*)
+----
+4|4|4
+
+statement error BINDER
+WITH r AS { RETURN 1 AS x } LOAD FROM r LOAD FROM r RETURN x
+
+case cte_joins
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.v AS v } MATCH (t:T) LOAD FROM big WHERE t.v = v RETURN t.id
+----
+4
+
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.v AS v } LOAD FROM big MATCH (t:T) WHERE t.v = v RETURN t.id
+----
+4
+
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.v AS v } MATCH (t:T) LOAD FROM big RETURN count(*)
+----
+8
+
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.v AS v } MATCH (t:T) WHERE t.v IN COLLECT { LOAD FROM big RETURN v } RETURN t.id
+----
+4
+
+query
+WITH g AS { MATCH (s:S) RETURN s.g AS g, max(s.v) AS m } MATCH (t:T) RETURN t.id, VALUE { LOAD FROM g WHERE g = t.g RETURN m } AS top
+----
+1|10
+2|10
+3|30
+4|NULL
+
+query
+WITH big AS { MATCH (s:S) WHERE s.v >= 30 RETURN s.v AS v } LOAD FROM big RETURN v UNION ALL LOAD FROM big RETURN v + 1 AS v
+----
+30
+40
+31
+41
+
+query
+WITH revenue AS { MATCH (s:S) WHERE s.v IS NOT NULL RETURN s.g AS supplier, sum(s.v) AS total } LOAD FROM revenue WHERE total = VALUE { LOAD FROM revenue RETURN max(total) } RETURN supplier, total
+----
+NULL|40
+
+case cte_errors
+statement error BINDER
+WITH a AS { LOAD FROM a RETURN x } RETURN 1 AS one
+
+statement error BINDER
+WITH a AS { RETURN 1 AS x }, a AS { RETURN 2 AS x } RETURN 1 AS one
+
+statement error PARSER
+WITH a AS { WITH b AS { RETURN 1 AS x } LOAD FROM b RETURN x } RETURN 1 AS one
+
+statement error PARSER
+RETURN VALUE { WITH b AS { RETURN 1 AS x } LOAD FROM b RETURN x } AS y
+
+statement error BINDER
+WITH a AS { CREATE (:E {id: 1}) RETURN 1 AS x } RETURN 1 AS one
+
+statement error BINDER
+LOAD FROM nothing_with_this_name RETURN 1 AS one
+
+query
+MATCH (s:S) WHERE s.id = 1 WITH s AS x RETURN x.id
+----
+1
+
+# ---- batches: the runner also compares with the single executions -----------------------------------
+case batch_value
+batch
+params k=1
+params k=2
+params k=99
+RETURN VALUE { MATCH (s:S) WHERE s.g = $k RETURN max(s.v) } AS m
+----
+0|10
+1|30
+2|NULL
+
+batch
+params k=1
+params k=2
+MATCH (t:T) WHERE t.id <= 2 RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g AND s.g = $k RETURN count(*) } AS c
+----
+0|1|2
+0|2|2
+1|1|0
+1|2|0
+
+batch
+params n=1
+params n=2
+MATCH (t:T) WHERE t.id <= 2 RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN sum(s.v) + $n } AS m
+----
+0|1|11
+0|2|31
+1|1|12
+1|2|32
+
+batch
+params k=1
+params k=2
+MATCH (t:T) WHERE t.id = $k RETURN t.id, VALUE { MATCH (s:S) RETURN max(s.v) } AS m
+----
+0|1|40
+1|2|40
+
+case batch_limit
+batch ordered
+params n=1
+params n=2
+MATCH (t:T) WHERE t.id = 1 RETURN size(COLLECT { MATCH (s:S) WHERE s.g = t.g RETURN s.id ORDER BY s.id LIMIT $n }) AS c
+----
+0|1
+1|2
+
+case batch_in
+batch
+params k=1
+params k=2
+MATCH (t:T) WHERE t.v IN COLLECT { MATCH (s:S) WHERE s.g = $k RETURN s.v } RETURN t.id
+----
+0|1
+
+batch
+params k=1
+params k=2
+params k=99
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) WHERE s.g = $k RETURN s.v } RETURN t.id
+----
+1|1
+1|2
+1|4
+2|1
+2|2
+2|3
+2|4
+
+batch
+params k=1
+params k=99
+MATCH (t:T) RETURN t.id, t.v IN COLLECT { MATCH (s:S) WHERE s.g = $k RETURN s.v } AS r
+----
+0|1|true
+0|2|NULL
+0|3|NULL
+0|4|NULL
+1|1|false
+1|2|false
+1|3|false
+1|4|false
+
+batch
+params k=1
+params k=2
+MATCH (t:T) WHERE t.id = 3 RETURN size(COLLECT { MATCH (s:S) WHERE s.g = $k RETURN s.v }) AS n
+----
+0|2
+1|1
+
+case batch_cte
+batch
+params k=1
+params k=2
+params k=99
+WITH c AS { MATCH (s:S) WHERE s.g = $k RETURN s.id AS id } LOAD FROM c RETURN id
+----
+0|1
+0|2
+1|3
+
+batch
+params k=1
+params k=99
+WITH c AS { MATCH (s:S) WHERE s.g = $k RETURN count(*) AS n } LOAD FROM c RETURN n
+----
+0|2
+1|0
+
+batch
+params k=1
+params k=2
+WITH c AS { MATCH (s:S) WHERE s.id <= 2 RETURN s.id AS id } MATCH (t:T) WHERE t.id = $k LOAD FROM c WHERE id = t.id RETURN id
+----
+0|1
+1|2
+
+batch
+params k=1
+params k=2
+WITH c AS { MATCH (s:S) WHERE s.g = $k RETURN s.v AS v } MATCH (t:T) RETURN t.id, VALUE { LOAD FROM c WHERE v = t.v RETURN v } AS hit
+----
+0|1|10
+0|2|NULL
+0|3|NULL
+0|4|NULL
+1|1|NULL
+1|2|NULL
+1|3|NULL
+1|4|NULL
+
+batch
+params k=1
+params k=2
+WITH c AS { MATCH (s:S) WHERE s.g = $k RETURN s.v AS v }, d AS { LOAD FROM c WHERE v IS NOT NULL RETURN v + $k AS w } LOAD FROM d RETURN w
+----
+0|11
+1|32
+
+# ---- where a subquery can stand, and what it can read ------------------------------------------------
+case subquery_reads_entities
+query
+MATCH (t:T) WHERE t.id = 1 RETURN VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s }.v AS v
+----
+10
+
+query
+MATCH (t:T) WHERE t.id = 2 RETURN VALUE { RETURN t }.v AS v
+----
+20
+
+query
+MATCH p = (t:T)-[:TS]->(s:S) WHERE t.id = 2 RETURN VALUE { RETURN length(p) } AS l
+----
+1
+
+query
+MATCH (t:T)-[r:TS]->(s:S) WHERE t.id = 2 RETURN VALUE { RETURN id(r) IS NULL } AS x
+----
+false
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS*1..1]->(s) RETURN count(DISTINCT s) } AS c
+----
+1|2
+2|1
+3|0
+4|1
+
+case subquery_forms_of_body
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g RETURN DISTINCT s.g } AS g
+----
+1|1
+2|1
+3|2
+4|NULL
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.id = t.id AND s.v > 20 RETURN s.v UNION ALL MATCH (u:T) WHERE u.id = t.id AND u.v <= 20 RETURN u.v } AS x
+----
+1|10
+2|20
+3|30
+4|40
+
+query
+MATCH (t:T) WHERE t.id = 1 RETURN VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v UNION MATCH (u:T) WHERE u.id = t.id RETURN u.v } AS x
+----
+10
+
+statement error RUNTIME
+MATCH (t:T) WHERE t.id = 1 RETURN VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v UNION ALL MATCH (u:T) WHERE u.id = t.id RETURN u.v } AS x
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (s:S) WHERE s.g = t.g AND EXISTS { MATCH (t)-[:TS]->(s) } RETURN count(*) } AS c
+----
+1|2
+2|0
+3|0
+4|0
+
+query
+MATCH (t:T) WHERE EXISTS { MATCH (s:S) WHERE s.v = VALUE { MATCH (u:T) WHERE u.id = t.id RETURN u.v } } RETURN t.id
+----
+1
+4
+
+case subquery_positions
+query ordered
+MATCH (t:T) RETURN t.id ORDER BY VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v } DESC, t.id
+----
+2
+4
+3
+1
+
+query
+MATCH (t:T) WITH t, VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v } AS x WHERE x > 20 RETURN t.id, x
+----
+3|30
+4|40
+
+query
+MATCH (t:T) RETURN VALUE { MATCH (s:S) WHERE s.id = t.id RETURN s.v IS NULL } AS k, count(*)
+----
+false|3
+true|1
+
+query
+UNWIND [1, 3, 99, 1] AS k RETURN k, VALUE { MATCH (s:S) WHERE s.id = k RETURN s.v } AS x
+----
+1|10
+1|10
+3|30
+99|NULL
+
+query
+UNWIND [1, NULL] AS k RETURN k, VALUE { RETURN k } AS same, VALUE { MATCH (s:S) WHERE s.id = k RETURN count(*) } AS c
+----
+1|1|1
+NULL|NULL|0
+
+query
+MATCH (s:S {id: VALUE { RETURN 3 }}) RETURN s.v
+----
+30
+
+query
+RETURN CASE WHEN VALUE { RETURN 1 } = 1 THEN 'y' ELSE 'n' END AS x, [VALUE { RETURN 2 }, 3] AS l, {a: VALUE { RETURN 4 }}.a AS f
+----
+y|[2,3]|4
+
+statement error BINDER
+RETURN list_transform([1], x -> VALUE { RETURN x })
+
+statement error BINDER
+RETURN [x IN [1] | VALUE { RETURN x }]
+
+statement error
+SEQUENCED MATCH (v:V) RETURN VALUE { SEQUENCED MATCH (w:V) RETURN w.id }
+
+case subquery_list_values
+statement ok
+CREATE NODE TABLE L(id INT64, l INT64[], PRIMARY KEY(id))
+
+statement ok
+CREATE (:L {id: 1, l: [1, 2]}), (:L {id: 2, l: [3]}), (:L {id: 3})
+
+query
+MATCH (t:L) RETURN t.id, VALUE { UNWIND t.l AS x RETURN sum(x) } AS total
+----
+1|3
+2|3
+3|NULL
+
+query
+MATCH (t:L) WITH t.id AS id, t.l AS ll RETURN id, VALUE { UNWIND ll AS x RETURN max(x) } AS top, VALUE { RETURN ll } AS same
+----
+1|2|[1,2]
+2|3|[3]
+3|NULL|NULL
+
+query
+MATCH (t:L) WHERE t.id < 3 RETURN t.id, 2 IN COLLECT { UNWIND t.l AS x RETURN x } AS two
+----
+1|true
+2|false
+
+query
+RETURN VALUE { RETURN 10 } IN COLLECT { MATCH (s:S) RETURN s.v } AS x
+----
+true
+
+case subquery_words_stay_names
+query
+RETURN value { RETURN 1 } AS a, size(collect { RETURN 1 }) AS b
+----
+1|1
+
+query
+WITH 1 AS value, 2 AS collect RETURN value, collect
+----
+1|2
+
+query
+UNWIND [1, 2] AS x RETURN sum(x) AS value, size(collect(x)) AS n
+----
+3|2
+
+case cte_other_statements
+statement ok
+EXPLAIN LOGICAL WITH c AS { MATCH (s:S) RETURN s.v AS v } LOAD FROM c WHERE v IN COLLECT { LOAD FROM c RETURN v } RETURN VALUE { LOAD FROM c RETURN max(v) }
+
+statement ok
+CREATE NODE TABLE N2 AS WITH c AS { MATCH (s:S) RETURN s.id AS id } LOAD FROM c RETURN id
+
+query
+MATCH (n:N2) RETURN count(*)
+----
+4
+
+statement ok
+WITH c AS { MATCH (s:S) WHERE s.id < 3 RETURN s.id AS id } LOAD FROM c CREATE (:E {id: id})
+
+query
+MATCH (e:E) RETURN e.id
+----
+1
+2
+
+query
+WITH c AS { MATCH (s:S) WHERE s.id = 3 RETURN s } LOAD FROM c RETURN s.v
+----
+30
+
+case subquery_without_optimizer
+statement ok
+CALL enable_plan_optimizer = false
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN sum(s.v) } AS m, t.v IN COLLECT { MATCH (s:S) RETURN s.v } AS r
+----
+1|10|true
+2|30|NULL
+3|NULL|NULL
+4|40|true
+
+query
+MATCH (t:T) WHERE NOT t.v IN COLLECT { MATCH (s:S) WHERE s.g = t.g RETURN s.v } RETURN t.id
+----
+4
+
+query
+MATCH (t:T) RETURN t.id, VALUE { MATCH (t)-[:TS]->(s) RETURN s.id ORDER BY s.id DESC LIMIT 1 } AS top
+----
+1|2
+2|3
+3|NULL
+4|4
+
+query
+WITH c AS { MATCH (s:S) RETURN s.g AS g, max(s.v) AS m } LOAD FROM c WITH g AS g1, m AS m1 LOAD FROM c WHERE g = g1 RETURN g, m1
+----
+1|10
+2|30

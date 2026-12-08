@@ -1,0 +1,23 @@
+# find_package(creekdb) gives the imported target creekdb::creekdb, for C++ and for C. It brings the include
+# directory, cudf::cudf and rmm::rmm (the public headers name their types), and the link options a
+# program needs to find libcreekdb and what libcreekdb depends on.
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(CUDAToolkit)
+find_dependency(rmm)
+find_dependency(cudf)
+
+include("${CMAKE_CURRENT_LIST_DIR}/creekdbTargets.cmake")
+
+set(CREEKDB_LIBRARY_DIR "@PACKAGE_CMAKE_INSTALL_LIBDIR@")
+set(CREEKDB_DEPENDENCY_LIBRARY_DIRS "@CREEKDB_DEPENDENCY_LIBRARY_DIRS@")
+set_property(TARGET creekdb::creekdb APPEND PROPERTY INTERFACE_LINK_OPTIONS "-Wl,-rpath,${CREEKDB_LIBRARY_DIR}")
+foreach(_creekdb_directory IN LISTS CREEKDB_DEPENDENCY_LIBRARY_DIRS)
+    # -L: libcudf needs a newer libstdc++ than a compiler may link by default.
+    set_property(TARGET creekdb::creekdb APPEND PROPERTY INTERFACE_LINK_OPTIONS
+        "-L${_creekdb_directory}" "-Wl,-rpath-link,${_creekdb_directory}" "-Wl,-rpath,${_creekdb_directory}")
+endforeach()
+unset(_creekdb_directory)
+
+check_required_components(creekdb)

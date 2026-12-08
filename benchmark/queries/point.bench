@@ -1,0 +1,37 @@
+# BM-10: point queries, by primary key and one hop, on LDBC SF1. A few keys of different size so that
+# one lucky key does not decide; each is timed on its own. The spec's second half (the planner keeps
+# small queries on the CPU) is read from PROFILE by benchmark/cost_accuracy (column device).
+dataset kuzu-benchmark:ldbc-1
+
+query pk_person_933
+MATCH (p:Person) WHERE p.ID = 933 RETURN p.firstName, p.lastName
+
+query pk_person_2199023262543
+MATCH (p:Person) WHERE p.ID = 2199023262543 RETURN p.firstName, p.lastName
+
+query pk_comment
+MATCH (c:Comment) WHERE c.ID = 1236950581249 RETURN c.creationDate, c.length
+
+query pk_comment_content
+MATCH (c:Comment) WHERE c.ID = 1236950581249 RETURN c.content
+
+query pk_forum
+MATCH (f:Forum) WHERE f.ID = 824633725956 RETURN f.title
+
+query pk_miss
+MATCH (p:Person) WHERE p.ID = 1 RETURN p.firstName
+
+query one_hop_out_person_933
+MATCH (p:Person)-[:knows]->(f:Person) WHERE p.ID = 933 RETURN f.ID
+
+query one_hop_both_person_933
+MATCH (p:Person)-[:knows]-(f:Person) WHERE p.ID = 933 RETURN f.ID, f.firstName
+
+query one_hop_out_hub
+MATCH (p:Person)-[:knows]->(f:Person) WHERE p.ID = 2199023262543 RETURN f.ID
+
+query one_hop_in_hub
+MATCH (p:Person)<-[:comment_hasCreator]-(c:Comment) WHERE p.ID = 2199023262543 RETURN c.ID
+
+query one_hop_prop
+MATCH (c:Comment)-[:comment_hasCreator]->(p:Person) WHERE c.ID = 1236950581249 RETURN p.firstName, p.lastName

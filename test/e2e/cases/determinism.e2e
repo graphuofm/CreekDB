@@ -1,0 +1,66 @@
+# TS-G08: the same query run 10 times gives identical results (no tolerance).
+dataset social
+
+case repeated_aggregates
+query repeat=10
+MATCH (a:Person)-[k:Knows]->(b:Person) RETURN a.id % 5, sum(k.weight), avg(b.score), count(*)
+----
+3|27.750000|5.385714|14
+4|22.750000|5.325000|16
+1|32.500000|4.200000|16
+2|29.250000|4.700000|16
+0|33.250000|4.700000|16
+
+query ordered repeat=10
+MATCH (p:Person) RETURN p.id, p.score ORDER BY p.score, p.id
+----
+0|0.000000
+31|0.300000
+8|0.400000
+39|0.700000
+16|0.800000
+24|1.200000
+1|1.300000
+32|1.600000
+9|1.700000
+17|2.100000
+25|2.500000
+2|2.600000
+33|2.900000
+10|3.000000
+18|3.400000
+26|3.800000
+3|3.900000
+34|4.200000
+11|4.300000
+19|4.700000
+27|5.100000
+4|5.200000
+35|5.500000
+12|5.600000
+20|6.000000
+28|6.400000
+5|6.500000
+36|6.800000
+13|6.900000
+21|7.300000
+29|7.700000
+6|7.800000
+37|8.100000
+14|8.200000
+22|8.600000
+30|9.000000
+7|9.100000
+38|9.400000
+15|9.500000
+23|9.900000
+
+# TS-G07: a long query with a 1 ms timeout returns a TIMEOUT error within 100 ms.
+case cancel_latency
+statement error TIMEOUT timeout=1 within=100
+MATCH (a:Person), (b:Person), (c:Person), (d:Person), (e:Person) RETURN count(*)
+
+query
+MATCH (p:Person) RETURN count(*)
+----
+40

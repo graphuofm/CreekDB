@@ -1,0 +1,1 @@
+{"pid": 1004903, "engine": "0.1.0", "graphs": [{"rels": {"KNOWS": 100000}, "graph": "g", "nodes": {"Person": 10000}, "load_ms": 241.361, "read_ms": 17.795, "total_ms": 259.156}], "database": "postgres", "engine_error": null, "gpu_memory_mb": 1024}

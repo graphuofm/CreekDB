@@ -1,0 +1,12 @@
+build/
+.cache/
+compile_commands.json
+features/master.tsv
+issues/ledger.jsonl
+issues/ledger.jsonl.seen
+issues/ISSUES.md
+cufile.log
+issues/archive/
+issues/failing_tests.txt
+dist/
+conda/out/

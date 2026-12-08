@@ -1,0 +1,13 @@
+Package: creekdb
+Version: @VERSION@
+Architecture: amd64
+Section: database
+Priority: optional
+Maintainer: creekdb developers <creekdb@localhost>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.28)
+Description: GPU graph database
+ creekdb runs Cypher queries on an NVIDIA GPU (sm_80 or newer). Contains the
+ creekdb command-line client, the library with its C and C++ headers under
+ /opt/creekdb, and the libcudf, libcugraph and CUDA libraries it needs. The NVIDIA
+ driver, which provides libcuda.so.1, must be installed separately.

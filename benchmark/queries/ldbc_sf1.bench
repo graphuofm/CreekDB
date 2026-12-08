@@ -1,0 +1,124 @@
+# BM-01: LDBC SNB Interactive SF1 (LadybugDB's dataset/ldbc-1), short reads IS1-IS7 and a set of
+# complex reads in the spirit of IC1-IC13 (plain Cypher, no vendor extensions), on LadybugDB's
+# benchmark schema (benchmark/serialize.cypher) over the same CSV files, which both engines load.
+dataset kuzu-benchmark:ldbc-1
+
+query is1_profile
+param personId = 933
+MATCH (n:Person)-[:person_isLocatedIn]->(p:Place) WHERE n.ID = $personId
+RETURN n.firstName, n.lastName, n.birthday, n.locationIP, n.browserUsed, p.ID, n.gender, n.creationDate
+
+query is2_recent_comments ordered
+param personId = 2199023262543
+MATCH (p:Person)<-[:comment_hasCreator]-(c:Comment) WHERE p.ID = $personId
+RETURN c.ID, c.content, c.creationDate ORDER BY c.creationDate DESC, c.ID DESC LIMIT 10
+
+query is3_friends ordered
+param personId = 2199023262543
+MATCH (n:Person)-[r:knows]-(friend:Person) WHERE n.ID = $personId
+RETURN friend.ID, friend.firstName, friend.lastName, r.creationDate ORDER BY r.creationDate DESC, friend.ID ASC
+
+query is4_message
+param messageId = 1236950581249
+MATCH (m:Comment) WHERE m.ID = $messageId RETURN m.creationDate, m.content
+
+query is5_creator
+param messageId = 1236950581249
+MATCH (m:Comment)-[:comment_hasCreator]->(p:Person) WHERE m.ID = $messageId RETURN p.ID, p.firstName, p.lastName
+
+query is6_forum
+param messageId = 824633725956
+MATCH (m:Comment)-[:replyOf_post]->(:Post)<-[:containerOf]-(f:Forum)-[:hasModerator]->(mod:Person) WHERE m.ID = $messageId
+RETURN f.ID, f.title, mod.ID, mod.firstName, mod.lastName
+
+query is7_replies ordered
+param messageId = 1374389854634
+MATCH (m:Comment)<-[:replyOf_comment]-(c:Comment)-[:comment_hasCreator]->(p:Person) WHERE m.ID = $messageId
+RETURN c.ID, c.content, c.creationDate, p.ID, p.firstName, p.lastName ORDER BY c.creationDate DESC, p.ID, c.ID
+
+query ic1_friends_by_name ordered
+param personId = 933
+param firstName = 'John'
+MATCH (p:Person)-[:knows*1..3]-(f:Person) WHERE p.ID = $personId AND f.firstName = $firstName AND f.ID <> $personId
+RETURN DISTINCT f.ID, f.lastName ORDER BY f.lastName, f.ID LIMIT 20
+
+query ic2_recent_friend_posts ordered
+param personId = 2199023262543
+MATCH (p:Person)-[:knows]-(f:Person)<-[:post_hasCreator]-(m:Post) WHERE p.ID = $personId AND m.creationDate <= timestamp('2012-06-01 00:00:00')
+RETURN f.ID, f.firstName, f.lastName, m.ID, m.creationDate ORDER BY m.creationDate DESC, m.ID ASC LIMIT 20
+
+query ic4_tags_in_window ordered
+param personId = 2199023262543
+MATCH (p:Person)-[:knows]-(f:Person)<-[:post_hasCreator]-(post:Post)-[:post_hasTag]->(t:Tag)
+WHERE p.ID = $personId AND post.creationDate >= timestamp('2011-01-01 00:00:00') AND post.creationDate < timestamp('2011-07-01 00:00:00')
+RETURN t.name, count(*) AS postCount ORDER BY postCount DESC, t.name LIMIT 10
+
+query ic5_new_groups ordered
+param personId = 933
+MATCH (p:Person)-[:knows*1..2]-(f:Person)<-[m:hasMember]-(forum:Forum)
+WHERE p.ID = $personId AND f.ID <> $personId AND m.joinDate > timestamp('2012-01-01 00:00:00')
+RETURN forum.ID, count(DISTINCT f.ID) AS members ORDER BY members DESC, forum.ID LIMIT 20
+
+query ic7_recent_likers ordered
+param personId = 2199023262543
+MATCH (p:Person)<-[:post_hasCreator]-(m:Post)<-[l:likes_post]-(liker:Person) WHERE p.ID = $personId
+RETURN liker.ID, liker.firstName, l.creationDate, m.ID ORDER BY l.creationDate DESC, liker.ID, m.ID LIMIT 20
+
+query ic8_recent_replies ordered
+param personId = 2199023262543
+MATCH (p:Person)<-[:post_hasCreator]-(:Post)<-[:replyOf_post]-(c:Comment)-[:comment_hasCreator]->(a:Person) WHERE p.ID = $personId
+RETURN a.ID, a.firstName, c.creationDate, c.ID ORDER BY c.creationDate DESC, c.ID LIMIT 20
+
+query ic9_fof_comments ordered
+param personId = 933
+MATCH (p:Person)-[:knows*1..2]-(f:Person)<-[:comment_hasCreator]-(c:Comment)
+WHERE p.ID = $personId AND f.ID <> $personId AND c.creationDate < timestamp('2011-06-01 00:00:00')
+RETURN DISTINCT f.ID, c.ID, c.creationDate ORDER BY c.creationDate DESC, c.ID LIMIT 20
+
+query ic11_job_referral ordered
+param personId = 933
+MATCH (p:Person)-[:knows*1..2]-(f:Person)-[w:workAt]->(o:Organisation)-[:organisation_isLocatedIn]->(pl:Place)
+WHERE p.ID = $personId AND f.ID <> $personId AND pl.name = 'China' AND w.workFrom < 2011
+RETURN DISTINCT f.ID, o.name, w.workFrom ORDER BY w.workFrom, f.ID, o.name DESC LIMIT 10
+
+query ic13_shortest_path
+param p1 = 933
+param p2 = 2199023262543
+MATCH (a:Person)-[e:knows* SHORTEST 1..10]-(b:Person) WHERE a.ID = $p1 AND b.ID = $p2 RETURN length(e)
+
+query agg_messages_per_country ordered
+MATCH (c:Comment)-[:comment_isLocatedIn]->(pl:Place) RETURN pl.name, count(*) AS n ORDER BY n DESC, pl.name LIMIT 20
+
+query agg_posts_per_language ordered
+MATCH (p:Post) WHERE p.language IS NOT NULL RETURN p.language, count(*) AS n, avg(p.length) ORDER BY n DESC, p.language
+
+query agg_tag_class_popularity ordered
+MATCH (c:Comment)-[:comment_hasTag]->(t:Tag)-[:hasType]->(tc:Tagclass) RETURN tc.name, count(*) AS n ORDER BY n DESC, tc.name LIMIT 10
+
+query join_knows_two_hop_count
+MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) RETURN count(*)
+
+# Batch curves (BM-21 style): N parameter sets of one prepared query, ours with executeBatch and
+# one by one, LadybugDB one by one. Person-based batches cycle through the 9892 persons at N=10000.
+batch is1_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 10000
+MATCH (n:Person)-[:person_isLocatedIn]->(p:Place) WHERE n.ID = $personId
+RETURN n.firstName, n.lastName, n.birthday, p.ID
+
+batch is4_batch sizes=1,10,100,1000,10000
+params-from MATCH (c:Comment) WHERE c.ID % 97 = 1 RETURN c.ID AS messageId ORDER BY c.ID LIMIT 10000
+MATCH (m:Comment) WHERE m.ID = $messageId RETURN m.creationDate, m.content
+
+batch is3_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 10000
+MATCH (n:Person)-[r:knows]-(friend:Person) WHERE n.ID = $personId
+RETURN friend.ID, r.creationDate
+
+batch friends_of_friends_batch sizes=1,10,100,1000,10000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 10000
+MATCH (p:Person)-[:knows]-(:Person)-[:knows]-(f:Person) WHERE p.ID = $personId RETURN count(DISTINCT f.ID)
+
+batch ic2_batch sizes=1,10,100,1000
+params-from MATCH (p:Person) RETURN p.ID AS personId ORDER BY p.ID LIMIT 1000
+MATCH (p:Person)-[:knows]-(f:Person)<-[:post_hasCreator]-(m:Post) WHERE p.ID = $personId AND m.creationDate <= timestamp('2012-06-01 00:00:00')
+RETURN count(*), max(m.creationDate)

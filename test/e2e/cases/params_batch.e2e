@@ -1,0 +1,67 @@
+# Parameters and cross-query batching (executeBatch, guide D9). For every batch the runner also
+# checks that the batch equals the N single executions.
+dataset social
+
+case point_lookup
+param id = 7
+query
+MATCH (p:Person) WHERE p.id = $id RETURN p.name, p.age
+----
+p7|67
+
+batch
+params id=0
+params id=7
+params id=39
+params id=1000
+MATCH (p:Person) WHERE p.id = $id RETURN p.name, p.age
+----
+0|p0|18
+1|p7|67
+2|p39|41
+
+case one_hop_batch
+batch
+params id=0
+params id=1
+params id=2
+params id=3
+params id=4
+MATCH (a:Person)-[k:Knows]->(b:Person) WHERE a.id = $id RETURN b.id, k.since
+----
+0|1|2001
+0|2|2002
+1|4|2005
+1|9|2010
+2|7|2009
+2|16|2018
+3|10|2013
+3|23|2006
+4|13|2017
+4|30|2014
+
+case two_hop_batch
+batch
+params id=5, minAge=20
+params id=6, minAge=40
+params id=5, minAge=60
+MATCH (a:Person)-[:Knows]->(:Person)-[:Knows]->(c:Person) WHERE a.id = $id AND c.age >= $minAge RETURN c.id, count(*)
+----
+0|9|1
+0|21|1
+0|34|1
+0|32|1
+1|13|1
+1|18|1
+2|21|1
+
+case aggregate_batch
+batch
+params city='Waterloo'
+params city='Guelph'
+params city='Nowhere'
+MATCH (p:Person)-[:LivesIn]->(c:City) WHERE c.name = $city RETURN count(*), avg(p.score)
+----
+0|8|5.250000
+1|8|5.350000
+2|0|

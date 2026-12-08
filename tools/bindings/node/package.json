@@ -1,0 +1,14 @@
+{
+  "name": "creekdb",
+  "version": "0.1.0",
+  "description": "Node.js binding of creekdb, a GPU graph database (N-API over the C API)",
+  "main": "index.js",
+  "private": true,
+  "license": "Apache-2.0",
+  "gypfile": true,
+  "engines": { "node": ">=16" },
+  "scripts": {
+    "install": "node-gyp rebuild",
+    "test": "node test/driver_test.js"
+  }
+}

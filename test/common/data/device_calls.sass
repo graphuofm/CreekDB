@@ -1,0 +1,28 @@
+	code for sm_86
+		Function : suspect_kernel
+	.headerflags    @"EF_CUDA_SM86 EF_CUDA_PTX_SM(EF_CUDA_SM86)"
+        /*0000*/                   S2UR UR4, SR_CTAID.X ;
+        /*0010*/                   BSSY B0, 0x60 ;
+        /*0020*/                   BMOV.32.CLEAR R245, B0 ;
+        /*0030*/                   CALL.REL.NOINC 0x100 ;
+        /*0040*/                   UIADD3 UR4, UR4, -0x1, URZ ;
+        /*0050*/                   ISETP.NE.AND P0, PT, RZ, UR4, PT ;
+        /*0060*/                   EXIT ;
+		Function : no_spill_is_fine
+        /*0000*/                   S2UR UR4, SR_CTAID.X ;
+        /*0010*/                   CALL.REL.NOINC 0x100 ;
+        /*0020*/                   UIADD3 UR4, UR4, -0x1, URZ ;
+        /*0030*/                   EXIT ;
+		Function : recomputed_after_the_call_is_fine
+        /*0000*/                   BMOV.32.CLEAR R245, B0 ;
+        /*0010*/                   CALL.REL.NOINC 0x100 ;
+        /*0020*/                   VOTEU.ANY UR4, UPT, PT ;
+        /*0030*/                   UFLO.U32 UR4, UR4 ;
+        /*0040*/                   ULDC.64 UR6, c[0x0][0x118] ;
+        /*0050*/                   UIADD3.X UR7, URZ, UR7, URZ, UP0, !UPT ;
+        /*0060*/                   EXIT ;
+		Function : update_before_the_call_is_fine
+        /*0000*/                   BMOV.32.CLEAR R245, B0 ;
+        /*0010*/                   UIADD3 UR4, UR4, -0x1, URZ ;
+        /*0020*/                   CALL.REL.NOINC 0x100 ;
+        /*0030*/                   EXIT ;

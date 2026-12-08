@@ -1,0 +1,55 @@
+# BM-T03: Gradoop's CitiBike data (2017 and 2018 trips): snapshot, difference, temporal grouping (Rost et al., VLDB J. 2021)
+# and its CBA analytical program (Listing 1). Trips are valid over [start, stop). Native form on ours, plain WHERE on the
+# reference, which also gives the answers everything is verified against. ${CELL}: a busy cell of our grid.
+dataset citibike
+define S1 = timestamp('2017-07-01 08:30:00')
+define S2 = timestamp('2018-07-01 08:30:00')
+define A = timestamp('2017-01-01 00:00:00')
+define B = timestamp('2018-01-01 00:00:00')
+define DEC1 = timestamp('2018-06-01 00:00:00')
+define DEC2 = timestamp('2018-07-01 00:00:00')
+define MIN40 = 2400
+define MIN90 = 5400
+
+query snapshot_count
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) AT VALID TIME ${S1} RETURN count(*), sum(t.dur)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) WHERE @AT(t,${S1}) RETURN count(*), sum(t.dur)
+
+query snapshot_by_cell
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) AT VALID TIME ${S2} RETURN a.cellId, count(*)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) WHERE @AT(t,${S2}) RETURN a.cellId, count(*)
+
+query snapshot_overlaps_year
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) DURING VALID TIME PERIOD(${A}, ${B}) RETURN count(*)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) WHERE @DUR(t,${A},${B}) RETURN count(*)
+
+query diff_two_snapshots
+# Without CASE on the reference: Kuzu 0.11.3 labels rows wrongly with CASE over booleans projected by WITH (checked on the
+# sample against awk: S1 only 26, S2 only 28; it answered 0 for 26 rows and -1 for 25 + 3).
+ours: CALL TEMPORAL_DIFF([], ['Trip'], ${S1}, ${S2}) RETURN _diff <= 0 AS one, _diff >= 0 AS two, count(*)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) WITH @AT(t,${S1}) AS one, @AT(t,${S2}) AS two WHERE one OR two RETURN one, two, count(*)
+
+query group_month_station_count
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.id, date_trunc('month', VALID_FROM(t)) AS m, count(*), avg(t.dur)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.id, date_trunc('month', t.vf) AS m, count(*), avg(t.dur)
+
+query group_hour_bucket
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN TIME_BUCKET(INTERVAL('1 hour'), VALID_FROM(t)) AS h, count(*)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN date_trunc('hour', t.vf) AS h, count(*)
+
+query group_summary_cell_month
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.cellId, b.cellId, date_trunc('month', VALID_FROM(t)) AS m, count(*), avg(t.dur)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.cellId, b.cellId, date_trunc('month', t.vf) AS m, count(*), avg(t.dur)
+
+# The grouping Gradoop's driver runs (ext/gradoop): super edges by station name and cell on both ends and month of the year.
+query group_gradoop_keys
+ours: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.name, a.cellId, b.name, b.cellId, date_part('month', VALID_FROM(t)) AS m, count(*), avg(t.dur)
+ref: MATCH (a:Station)-[t:Trip]->(b:Station) RETURN a.name, a.cellId, b.name, b.cellId, date_part('month', t.vf) AS m, count(*), avg(t.dur)
+
+query cba90
+ours: MATCH (v1:Station)-[t1:Trip]->(v2:Station)-[t2:Trip]->(v3:Station) DURING VALID TIME PERIOD(${A}, timestamp('2019-01-01 00:00:00')) WHERE v1.cellId = ${CELL} AND v2.id <> v1.id AND v2.id <> v3.id AND VALID_PERIOD(t1) PRECEDES VALID_PERIOD(t2) AND t1.dur >= ${MIN90} AND t2.dur >= ${MIN90} RETURN v3.name, v3.cellId, date_trunc('month', VALID_FROM(t2)) AS m, count(*) AS c, avg(t2.dur)
+ref: MATCH (v1:Station)-[t1:Trip]->(v2:Station)-[t2:Trip]->(v3:Station) WHERE @DUR(t1,${A},timestamp('2019-01-01 00:00:00')) AND @DUR(t2,${A},timestamp('2019-01-01 00:00:00')) AND v1.cellId = ${CELL} AND v2.id <> v1.id AND v2.id <> v3.id AND t1.vt <= t2.vf AND t1.dur >= ${MIN90} AND t2.dur >= ${MIN90} RETURN v3.name, v3.cellId, date_trunc('month', t2.vf) AS m, count(*) AS c, avg(t2.dur)
+
+query cba40
+ours: MATCH (v1:Station)-[t1:Trip]->(v2:Station)-[t2:Trip]->(v3:Station) DURING VALID TIME PERIOD(${A}, timestamp('2019-01-01 00:00:00')) WHERE v1.cellId = ${CELL} AND v2.id <> v1.id AND v2.id <> v3.id AND VALID_PERIOD(t1) PRECEDES VALID_PERIOD(t2) AND t1.dur >= ${MIN40} AND t2.dur >= ${MIN40} RETURN v3.name, v3.cellId, date_trunc('month', VALID_FROM(t2)) AS m, count(*) AS c, avg(t2.dur)
+ref: MATCH (v1:Station)-[t1:Trip]->(v2:Station)-[t2:Trip]->(v3:Station) WHERE @DUR(t1,${A},timestamp('2019-01-01 00:00:00')) AND @DUR(t2,${A},timestamp('2019-01-01 00:00:00')) AND v1.cellId = ${CELL} AND v2.id <> v1.id AND v2.id <> v3.id AND t1.vt <= t2.vf AND t1.dur >= ${MIN40} AND t2.dur >= ${MIN40} RETURN v3.name, v3.cellId, date_trunc('month', t2.vf) AS m, count(*) AS c, avg(t2.dur)

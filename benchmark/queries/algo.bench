@@ -1,0 +1,35 @@
+# BM-07: graph algorithms, ours against LadybugDB's algo extension on the same projected graph; each
+# query is the algorithm plus a roll-up that both systems must agree on (partitions by the smallest
+# member and size, core-number histogram, the top of PageRank scaled so that the shell's 6 decimals
+# keep digits). Louvain's partition is implementation-defined: it is timed but not comparable here;
+# benchmark/tools/modularity.py scores both partitions. Time includes the roll-up on both sides.
+# Dataset: amazon0601; the final run also uses --dataset dir:<bench_data>/lj (soc-LiveJournal1).
+dataset dir:${BENCH_DATA}/amazon
+session CALL PROJECT_GRAPH('G', ['account'], ['follows'])
+
+query page_rank_top ordered
+CALL page_rank('G') RETURN node.ID AS id, rank * 1000000.0 AS r ORDER BY r DESC, id ASC LIMIT 20
+
+query wcc_sizes ordered
+CALL weakly_connected_components('G') WITH group_id, min(node.ID) AS rep, count(*) AS c
+RETURN rep, c ORDER BY c DESC, rep ASC LIMIT 20
+
+query wcc_count
+CALL weakly_connected_components('G') RETURN count(DISTINCT group_id)
+
+# The reference's parallel strongly_connected_components is wrong on amazon0601 (largest 394762 or
+# 394758 depending on threads; its own Kosaraju, cuGraph and scipy all say 395234), so that query is timed
+# but not compared. Verification is the Kosaraju query.
+query scc_sizes ordered nocompare
+CALL strongly_connected_components('G') WITH group_id, min(node.ID) AS rep, count(*) AS c
+RETURN rep, c ORDER BY c DESC, rep ASC LIMIT 20
+
+query scc_kosaraju_sizes ordered
+CALL strongly_connected_components_kosaraju('G') WITH group_id, min(node.ID) AS rep, count(*) AS c
+RETURN rep, c ORDER BY c DESC, rep ASC LIMIT 20
+
+query kcore_histogram ordered
+CALL k_core_decomposition('G') RETURN k_degree, count(*) AS c ORDER BY k_degree DESC LIMIT 50
+
+query louvain_groups nocompare
+CALL louvain('G') RETURN count(DISTINCT louvain_id)

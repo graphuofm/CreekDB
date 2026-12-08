@@ -1,0 +1,53 @@
+# Differences from the reference that are not bugs. A failing statement matching a rule counts as
+# "explained", not "fail". Keep rules narrow (file and statement) so a new bug cannot hide behind
+# one, and give each a decision number in SPEC_DECISIONS.md. Columns are tab-separated; the regexes
+# are ECMAScript; the statement regex is case-insensitive and searched in the statement as written
+# in the test file. `when`: ref_fails (only the reference fails), ours_fails, differ (different
+# rows), any.
+decision	when	file	statement	note
+S12	ref_fails	csv/multiline_quotes\.test	(basic|mixed-newlines)\.csv	quoted newlines work with the parallel reader; the reference asks for PARALLEL=FALSE
+S17	ref_fails	dml_rel/copy\.test	MATCH	storage_direction only checks its value: both directions are always stored
+S22	ref_fails	transaction/ddl/sequence\.test	currval	guide TR-18: sequence numbers are not recovered on rollback
+NO-NETWORK	ref_fails	extension/extension\.test	INSTALL	the reference downloads extensions and this machine has no route; ours are built in
+D1	differ	function/string\.test	string\((true|false|11\.7)\)	text of a bool or float compared with a literal
+D1	differ	cast/property_cast\.test	(a|e)\.p	mixed-type property read as STRING: text of a double
+D2	differ	function/string\.test	reverse\(m\.name\)	a character is a code point
+D2	differ	function/string_utf8\.test	(right|substring)\(	a character is a code point
+D3	differ	function/start_end_node\.test	\(\)-\[e(:workAt)?\]-\(\)	START_NODE / END_NODE of an undirected match: the stored direction
+D4	differ	tck/expressions/comparison/Comparison2\.test	0\.0 / 0\.0	NaN comparisons follow IEEE and openCypher
+D5	differ	function/case\.test	CASE NULL	simple CASE: NULL = NULL does not hold
+D6	differ	recursive_join/semantic_empty\.test	ACYCLIC	ACYCLIC repeats no node
+D6	differ	function/gds/basic\.test	ACYCLIC	ACYCLIC repeats no node
+D7	differ	tck/match/match7\.test	OPTIONAL MATCH p =	a path OPTIONAL MATCH did not find is NULL
+D8	ours_fails	function/list\.test	UNION_VALUE\(a := 3\), UNION_VALUE\(b := 7\)	no common type: the reference drops the member names
+D8	ours_fails	function/list\.test	list_has_all\(\[\{a: 5, b:3\}	no common type: the reference renames fields silently
+D9	ref_fails	exceptions/parser/parse_type\.test	BIGINT	type aliases are accepted
+D9	ref_fails	order_by/multi_label\.test	order by ID\(e\)	ORDER BY an internal id is accepted
+D9	ref_fails	function/gds/weighted_shortest\.test	WSHORTEST	any numeric weight is accepted
+D9	ref_fails	exceptions/binder/binder_error\.test	WITH a\.\*	WITH a.* passes the columns on under their own names
+D9	ref_fails	exceptions/binder/binder_error\.test	WITH a\.age AS k ORDER BY k RETURN k	ORDER BY in WITH without LIMIT is openCypher
+D9	ref_fails	exceptions/binder/binder_error\.test	ORDER BY	ORDER BY over nested types and ids is accepted
+D9	ref_fails	hint/hint\.test	OPTIONAL MATCH	HINT with variables of earlier clauses is accepted
+D9	ref_fails	function/predicate/predicate\.test	in NULL WHERE	any(x IN NULL ...) is NULL
+D9	ref_fails	function/cast\.test	array_cosine_similarity\(\[1, 2\]	integer lists cast implicitly
+D10	ours_fails	function/list\.test	array_indexof\(a\.workedHours, a\.registerTime\)	incompatible element type is a binder error
+D11	differ	function/utility/typeof\.test	typeof\(p\)	type names are ours
+D11	any	function/call/fsm_info\.test	start_page_idx	page layout is ours
+D11	any	function/call/storage_info\.test	num_compressed_cols	column chunk layout is ours
+D9	ref_fails	function/call/stats_info\.test	stats_info\('knows'\)	stats of rel tables are answered
+HARNESS	differ	dml_node/delete/delete_empty\.test	imageFile = 'photo1030792523231\.jpg'	the case deletes the first node group; the test's -PARALLELISM 1 does not reach the reference shell, so its rows are in another order (ours gives the test's expected answer)
+D7	differ	function/cast\.test	OPTIONAL MATCH p = .*cast\((nodes|rels)\(p\)	a path OPTIONAL MATCH did not find is NULL, so its nodes and rels are
+D11	any	function/call/call\.test	_CACHE_ARRAY_COLUMN_LOCALLY	ours reports the bytes it cached; the reference returns nothing
+D12	ref_fails	recursive_join/range_literal\.test	e:meets\*(11\.\.23|\.\.11|11)\]	an explicit upper bound above var_length_extend_max_depth is accepted (guide/07 CY-05, CFG-03)
+D12	ref_fails	function/call/call\.test	:knows\*1\.\.28\]	an explicit upper bound above var_length_extend_max_depth is accepted (guide/07 CY-05, CFG-03)
+D12	ref_fails	function/gds/rec_joins_small\.test	knows11 \* 1\.\.10000\]	an explicit upper bound above var_length_extend_max_depth is accepted (guide/07 CY-05, CFG-03)
+D8	ours_fails	cast/cast_error\.test	\{'a':12, 'b':24\} = \{'c':12	structs with different fields have no common type to compare in; the reference answers false
+D9	ref_fails	exceptions/binder/binder_error\.test	^CALL show_tables\(\);?$	a table function without RETURN is accepted
+D11	any	function/call/call\.test	SHOW_OFFICIAL_EXTENSIONS\(\) yield	the list of extensions is ours (9 built in, the reference names 13)
+D11	any	function/call/call\.test	show_connection\('knows'\) yield	output column names are ours
+D13	differ	issue/issue7\.test	'dA524yw' CONTAINS \(''\+''\)	x CONTAINS '' is true; the reference says false, and true for STARTS WITH ''
+D14	differ	function/timestamp\.test	to_timestamp\(-224372936854\)	years before 1 print as negative ISO years, not (BC)
+HARNESS	differ	ldbc/ldbc_interactive/interactive_short\.test	^MATCH \(n\) RETURN n;?$	row counts agree (327,588); a string holding ", word: " in the printed node cannot be told from a field, so 10,689 rows do not parse back
+D9	ref_fails	unwind/unwind_list_node\.test	UNWIND nodes\(p\) AS n MATCH \(n\)	a node from a path's nodes can start a pattern; the reference allows that only for collect()
+S29	differ	match/multi_label\.test	MATCH \(a:organisation:person\) MATCH \(a:movies\)	labels of a later clause on a bound node are a condition; the reference unites them
+S29	differ	tck/match/match3\.test	MATCH \(a1:X:Y\)-\[r:T\]->\(\)[\s\S]*MATCH \(a1:Y\)-\[:T\]->\(b2\)	in the corpus a1 is an X row: not a Y under S29; the reference unites the labels

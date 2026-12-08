@@ -1,0 +1,612 @@
+# Regressions found by the differential test against the reference (tools/difftest); one case per
+# fix. Expected rows are what the reference answers, unless SPEC_DECISIONS.md says otherwise.
+
+case regex_zero_width_matches
+# extract_all_record of libcudf runs off its output on zero-width matches and poisons the context.
+query
+RETURN regexp_extract_all('hello', '()', 1), regexp_extract_all('hello', '(l*)', 1), regexp_extract_all('hello', '', 0)
+----
+[, , , , , ]|[, , ll, , ]|[, , , , , ]
+
+query
+RETURN 1
+----
+1
+
+case regex_group_zero_is_the_whole_match
+query
+RETURN regexp_extract_all('hello_world', '([a-z ]+)_?'), regexp_extract_all('a1b2', '(([a-z])([0-9]))', 3)
+----
+[hello_, world]|[1, 2]
+
+case lambda_only_for_lambda_functions
+statement error BINDER
+RETURN list_extract([5, 28, 92], x -> x + 10)
+
+query
+RETURN list_transform([5, 28, 92], x -> x + 10)
+----
+[15, 38, 102]
+
+statement error BINDER
+RETURN list_filter([1, 2], x -> x + 1)
+
+case string_positions
+query
+UNWIND ['Roma'] AS s RETURN s[-5], s[0], s[5], array_extract(s, -5), array_extract(s, 0), array_extract(s, 5)
+----
+R|||R||a
+
+case string_array_slice
+query
+RETURN array_slice('abcd', -7, 2), array_slice('abcd', 1, 5), array_slice('abcd', 5, 6)
+----
+ab|abcd|
+
+case split_part_empty_delimiter
+query
+RETURN split_part('abc', '', 2)
+----
+b
+
+case list_sort_null_order_argument
+query
+RETURN list_reverse_sort([1, NULL, 2], 'NULLS LAST'), list_reverse_sort([1, NULL, 2], 'NULLS FIRST'), list_reverse_sort([1, NULL, 2])
+----
+[2, 1, ]|[, 2, 1]|[, 2, 1]
+
+case in_list_without_element_type
+query
+RETURN 'a' IN [], 1 IN [NULL], 1 IN [1, NULL]
+----
+false|false|true
+
+query
+RETURN list_cat(['7', '3'], NULL), list_cat(NULL, ['3', '10'])
+----
+NULL|NULL
+
+case nested_comparison_null_sorts_last
+query
+RETURN [3, 4] > [3, NULL], [1, 2] >= [1, NULL], [1, NULL] = [1, NULL], {a: 2, b: NULL} > {a: 2, b: 3}
+----
+false|false|true|true
+
+case list_comparison_with_strings
+query
+RETURN ['1.0'] = [1.0], [1, 2] = ['1', '2'], [1, 2] = [NULL, '2']
+----
+true|true|false
+
+case property_types_differ_between_tables
+statement ok
+CREATE NODE TABLE N1(ID INT64 PRIMARY KEY, p INT64)
+
+statement ok
+CREATE NODE TABLE N3(ID STRING PRIMARY KEY, p INT64[])
+
+statement ok
+CREATE NODE TABLE N4(ID STRING PRIMARY KEY, p DOUBLE)
+
+statement ok
+CREATE (:N1 {ID: 0, p: 0}), (:N3 {ID: 'a', p: [1, 2, 3]}), (:N4 {ID: 'b', p: 1.5})
+
+query
+MATCH (a:N1:N3) WHERE a.ID = '0' RETURN a.ID, a.p
+----
+0|0
+
+query
+MATCH (a:N1:N4) RETURN a.ID, a.p
+----
+0|0.0
+b|1.5
+
+query
+MATCH (a) RETURN a.p
+----
+0
+[1, 2, 3]
+1.5
+
+case create_infers_labels_and_rejects_nothing_to_create
+statement ok
+CREATE NODE TABLE A(ID SERIAL, PRIMARY KEY(ID))
+
+statement ok
+CREATE NODE TABLE Foo(ID SERIAL, PRIMARY KEY(ID))
+
+statement ok
+CREATE REL TABLE T(FROM A TO Foo)
+
+statement ok
+CREATE (a)-[:T]->(b1), (a)-[:T]->(b2)
+
+query
+MATCH (a)-[:T]->(b) RETURN COUNT(*)
+----
+2
+
+query
+MATCH (a)-[:T|:T]->(b) RETURN COUNT(*)
+----
+2
+
+statement error BINDER
+MATCH (a:A) CREATE (a)
+
+statement ok
+CREATE (a:A), (a:A)-[:T]->(:Foo)
+
+case var_length_bounds_and_rel_properties
+statement ok
+CREATE NODE TABLE N(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R(FROM N TO N, y INT64)
+
+statement ok
+CREATE (a:N {id: 0})-[:R {y: 1}]->(b:N {id: 1})-[:R {y: 2}]->(c:N {id: 2})
+
+query
+MATCH (a:N)-[e:R*1..31]->(b:N) RETURN COUNT(*)
+----
+3
+
+statement ok
+CALL var_length_extend_max_depth=1
+
+query
+MATCH (a:N)-[e:R*]->(b:N) RETURN COUNT(*)
+----
+2
+
+query
+MATCH (a:N)-[e:R*1..3]->(b:N) RETURN COUNT(*)
+----
+3
+
+statement ok
+CALL var_length_extend_max_depth=2
+
+statement error BINDER
+MATCH (a:N)-[e:R* SHORTEST 0..1]->(b:N) RETURN COUNT(*)
+
+query
+MATCH (a:N)-[e:R*1..2 {y: 2}]->(b:N) RETURN a.id, b.id
+----
+1|2
+
+query
+MATCH (a:N)-[e:R* (r, n | WHERE false)]->(b:N) RETURN COUNT(*)
+----
+0
+
+query
+MATCH p = (a:N)-[e:R*0..0]->(b:N) WHERE a.id = 0 RETURN properties(nodes(p), 'id')
+----
+[0]
+
+case paths_listed_in_pattern_order
+# The search can run from either end of the pattern; the path reads the way the pattern is written.
+statement ok
+CREATE NODE TABLE N(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R(FROM N TO N)
+
+statement ok
+CREATE (a:N {id: 0})-[:R]->(b:N {id: 1})-[:R]->(c:N {id: 2})-[:R]->(d:N {id: 3})
+
+query
+MATCH p = (a:N)-[e:R*3..3]->(b:N) WHERE a.id = 0 HINT a JOIN (e JOIN b) RETURN properties(nodes(p), 'id')
+----
+[0, 1, 2, 3]
+
+query
+MATCH p = (a:N)-[e:R*3..3]->(b:N) WHERE a.id = 0 HINT (a JOIN e) JOIN b RETURN properties(nodes(p), 'id')
+----
+[0, 1, 2, 3]
+
+query
+MATCH p = (b:N)<-[e:R*3..3]-(a:N) WHERE a.id = 0 RETURN properties(nodes(p), 'id')
+----
+[3, 2, 1, 0]
+
+case var_length_end_label_filters_other_tables
+# Destinations in other node tables must not reach a property read of the end node.
+statement ok
+CREATE NODE TABLE P(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE NODE TABLE O(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE K(FROM P TO P)
+
+statement ok
+CREATE REL TABLE S(FROM P TO O)
+
+statement ok
+CREATE (:P {id: 0}), (:P {id: 1}), (:P {id: 2}), (:P {id: 3}), (:O {id: 10})
+
+statement ok
+MATCH (a:P), (b:P) WHERE a.id = 0 AND b.id > 0 CREATE (a)-[:K]->(b)
+
+statement ok
+MATCH (a:P), (b:O) WHERE a.id = 3 CREATE (a)-[:S]->(b)
+
+query
+MATCH (a:P)-[e*1..2]->(b:O) WHERE a.id = 0 RETURN b.id
+----
+10
+
+case optional_path_is_null_when_nothing_matches
+statement ok
+CREATE NODE TABLE N(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R(FROM N TO N)
+
+statement ok
+CREATE (:N {id: 0}), (:N {id: 1})
+
+query
+MATCH (a:N) WHERE a.id = 0 OPTIONAL MATCH p = (a)-[:R]->(b) RETURN p IS NULL
+----
+true
+
+query
+MATCH (a:N), (b:N) WHERE a.id = 0 AND b.id = 1 OPTIONAL MATCH p = (a)-[:R*]->(b) RETURN p IS NULL
+----
+true
+
+case union_casts
+query
+WITH CAST(42 AS UNION(a STRING, c FLOAT)) AS u RETURN u, union_tag(u)
+----
+42.0|c
+
+query
+WITH CAST(42 AS UNION(a STRING, b BOOL)) AS u RETURN u, union_tag(u)
+----
+42|a
+
+query
+RETURN CAST(union_value(a := 3.5) AS UNION(a FLOAT, b BOOL))
+----
+3.5
+
+query
+RETURN CAST(union_value(a := 23) AS UNION(x STRING, b BOOL, a INT32))
+----
+23
+
+statement error
+RETURN CAST(union_value(q := true) AS UNION(s STRING, q INT64))
+
+query
+RETURN cast('324324', 'UNION(uint64, int128, BOOLEAN)'), cast('-324324', 'UNION(uint64, int128, BOOLEAN)'), cast('false', 'UNION(uint64, int128, BOOLEAN)')
+----
+324324|-324324|false
+
+statement error BINDER
+CREATE NODE TABLE Test(k INT64 PRIMARY KEY, a UNION(x BOOL, x FLOAT))
+
+statement error BINDER
+CREATE NODE TABLE Test(k INT64 PRIMARY KEY, a STRUCT(x BOOL, x FLOAT))
+
+statement ok
+CREATE NODE TABLE MyTable (id SERIAL PRIMARY KEY, value UNION(value1 int8, value2 int64)[])
+
+statement ok
+CREATE (:MyTable { value: [] }), (:MyTable { value: [128] })
+
+query
+MATCH (a:MyTable) RETURN a.id, a.value
+----
+0|[]
+1|[128]
+
+case interval_parsing_is_exact
+query
+RETURN INTERVAL("3 quarter"), INTERVAL("1.5 quarter"), INTERVAL("999999999:54:32.101234"), INTERVAL("2562047788 hours")
+----
+9 months|4 months 15 days|999999999:54:32.101234|2562047788:00:00
+
+statement error
+RETURN INTERVAL("9999999999:54:32.101234")
+
+statement error
+RETURN INTERVAL("2 years 30 minutes20 seconds")
+
+case blob_text_is_ascii_or_escaped
+statement error
+RETURN BLOB('😀')
+
+query
+RETURN BLOB('a\\xAA')
+----
+a\xAA
+
+case binder_rejects
+statement ok
+CREATE NODE TABLE P(id INT64, PRIMARY KEY(id))
+
+statement error BINDER
+WITH 1 AS a, 2 AS a RETURN a
+
+statement error BINDER
+MATCH (a:P) WHERE count(a) > 10 RETURN a
+
+statement error BINDER
+MATCH (a:P) UNWIND [1, 2] AS a RETURN COUNT(*)
+
+statement error BINDER
+MATCH (a:P) RETURN MIN(a)
+
+statement error BINDER
+RETURN date('2031-02-01') + date('2031-02-01')
+
+statement error BINDER
+CREATE NODE TABLE Q(id INT64, marks INT64[0], PRIMARY KEY(id))
+
+statement error BINDER
+RETURN CONCAT_WS(5, 'a', 'b')
+
+statement error BINDER
+RETURN CONCAT_WS('a')
+
+statement error BINDER
+RETURN STRUCT_PACK('a', 'b')
+
+statement error BINDER
+RETURN {a: 22, a: 55}
+
+statement error BINDER
+CREATE NODE TABLE R(id INT64, _ID INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE NODE TABLE S(id INT64, __extra STRING, PRIMARY KEY(id))
+
+case stats_info_of_a_node_table
+statement ok
+CREATE NODE TABLE T(a INT64, s STRING, PRIMARY KEY(a))
+
+statement ok
+CREATE (:T {a: 1, s: 'x'}), (:T {a: 2, s: 'x'}), (:T {a: 3})
+
+query
+CALL stats_info('T') RETURN cardinality, a_distinct_count, s_distinct_count
+----
+3|3|2
+
+query
+CALL SHOW_OFFICIAL_EXTENSIONS() YIELD name RETURN COUNT(*) > 0
+----
+true
+
+case subquery_inside_optional_match_reads_outer_rows
+statement ok
+CREATE NODE TABLE P(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE K(FROM P TO P)
+
+statement ok
+CREATE (:P {id: 0}), (:P {id: 1}), (:P {id: 2})
+
+statement ok
+MATCH (a:P), (b:P) WHERE a.id = 0 AND b.id = 1 CREATE (a)-[:K]->(b)
+
+# a = 0 has a K edge: 3 rows; a = 1 and a = 2 keep one row each with b NULL.
+query
+MATCH (a:P) OPTIONAL MATCH (b:P) WHERE (a)-[:K]->(c:P) RETURN COUNT(*)
+----
+5
+
+query
+WITH 1 AS wanted OPTIONAL MATCH (x:P)-[:K*1..]->(:P) WHERE EXISTS {MATCH (x)-[:K]->(:P {id: wanted})} RETURN x.id
+----
+0
+
+case recursive_predicate_subquery_and_label
+statement ok
+CREATE NODE TABLE U(name STRING, PRIMARY KEY(name))
+
+statement ok
+CREATE NODE TABLE C(name STRING, PRIMARY KEY(name))
+
+statement ok
+CREATE REL TABLE F(FROM U TO U)
+
+statement ok
+CREATE REL TABLE L(FROM U TO C)
+
+statement ok
+CREATE (:U {name: 'a'}), (:U {name: 'b'}), (:U {name: 'd'}), (:U {name: 'e'}), (:C {name: 'w'})
+
+statement ok
+MATCH (x:U), (y:U) WHERE (x.name = 'a' AND y.name = 'b') OR (x.name = 'b' AND y.name = 'd') OR (x.name = 'a' AND y.name = 'e') OR (x.name = 'e' AND y.name = 'd') CREATE (x)-[:F]->(y)
+
+statement ok
+MATCH (x:U), (y:C) WHERE x.name = 'b' CREATE (x)-[:L]->(y)
+
+# Through b, which lives in w, but not through e.
+query
+MATCH (x:U {name: 'a'})-[e:F* 2..2 (r, n | WHERE EXISTS {MATCH (n)-[:L]->(:C {name: 'w'})})]->(y:U) RETURN properties(nodes(e), 'name'), y.name
+----
+[b]|d
+
+query
+MATCH (x:U {name: 'a'})-[e:F* 2..2 (r, n | WHERE label(n) = 'U')]->(y:U) RETURN COUNT(*)
+----
+2
+
+query
+MATCH (x:U {name: 'a'})-[e:F* 2..2 (r, n | WHERE label(n) = 'C')]->(y:U) RETURN COUNT(*)
+----
+0
+
+case distinct_and_aggregates_over_keys
+statement ok
+CREATE NODE TABLE A(id INT64, name STRING, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R(FROM A TO A)
+
+statement ok
+CREATE (:A {id: 2, name: 'x'}), (:A {id: 1, name: 'y'})
+
+query ordered
+MATCH (a:A) RETURN DISTINCT a.id, a ORDER BY a.name
+----
+2|{_ID: 0:0, _LABEL: A, id: 2, name: x}
+1|{_ID: 0:1, _LABEL: A, id: 1, name: y}
+
+query ordered
+MATCH (a:A) RETURN DISTINCT a ORDER BY a.id
+----
+{_ID: 0:1, _LABEL: A, id: 1, name: y}
+{_ID: 0:0, _LABEL: A, id: 2, name: x}
+
+statement ok
+MATCH (x:A), (y:A) WHERE x.id = 1 AND y.id = 2 CREATE (x)-[:R]->(y)
+
+query
+MATCH (a:A {id: 2})<-[:R]-(c:A) RETURN a.name, {foo: a.name = 'x', kids: collect(c.name)}
+----
+x|{foo: true, kids: [y]}
+
+case extend_over_many_rel_tables
+# An undirected pattern over nine rel tables is eighteen adjacency views.
+statement ok
+CREATE NODE TABLE N(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE R1(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R2(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R3(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R4(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R5(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R6(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R7(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R8(FROM N TO N)
+
+statement ok
+CREATE REL TABLE R9(FROM N TO N)
+
+statement ok
+CREATE (:N {id: 0})-[:R9]->(:N {id: 1})
+
+query
+MATCH (a:N)-[r]-(b:N) RETURN a.id, b.id
+----
+0|1
+1|0
+
+case unwind_of_nodes_binds_a_node_variable
+statement ok
+CREATE NODE TABLE P(id INT64, name STRING, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE K(FROM P TO P)
+
+statement ok
+CREATE (:P {id: 0, name: 'a'}), (:P {id: 1, name: 'b'}), (:P {id: 2, name: 'c'})
+
+statement ok
+MATCH (x:P), (y:P) WHERE x.id = 0 AND y.id > 0 CREATE (x)-[:K]->(y)
+
+query
+MATCH (a:P) WHERE a.id < 1 WITH collect(a) AS list UNWIND list AS a MATCH (a)-[:K]->(b:P) RETURN a.name, b.name
+----
+a|b
+a|c
+
+statement ok
+MATCH (a:P) WHERE a.id > 0 WITH collect(a) AS list MATCH (z:P) WHERE z.id = 0 UNWIND list AS a CREATE (a)-[:K]->(z)
+
+query
+MATCH (a:P)-[:K]->(z:P) WHERE z.id = 0 RETURN COUNT(*)
+----
+2
+
+query
+MATCH (a:P) WHERE a.id = 1 WITH collect(a) AS list UNWIND list AS b CREATE (:P {id: 9, name: b.name}) RETURN b.name
+----
+b
+
+case text_of_nested_extended_types
+query
+RETURN CAST([to_int128(5)] AS STRING), CAST({a: to_int128(5)} AS STRING), CAST(union_value(a := 1) AS STRING), CAST([union_value(a := 1)] AS STRING)
+----
+[5]|{a: 5}|1|[1]
+
+case casts_keep_struct_fields_and_array_sizes
+statement error
+RETURN cast({'a': 12, 'b': 24} AS STRUCT(c INT64, d INT64))
+
+statement error BINDER
+CALL show_tables() CALL show_tables() RETURN *
+
+statement error
+RETURN cast(cast([4, 1], "INT16[2]"), "FLOAT[3]")
+
+query
+RETURN cast({'a': 12, 'b': 24} AS STRUCT(a INT32, b DOUBLE))
+----
+{a: 12, b: 24.0}
+
+statement error BINDER
+RETURN 1 + 'x'
+
+query
+RETURN 'x' + 'y'
+----
+xy
+
+case quotes_open_only_at_the_start_of_a_list_element
+query
+RETURN size(cast("[ca's,wqrqw''','qa',qwr'']" AS STRING[])), cast("[ab\"cd]" AS STRING[]), size(cast("['a,b',c]" AS STRING[]))
+----
+4|[ab"cd]|2
+
+case aggregate_over_its_own_grouping_key
+statement ok
+CREATE NODE TABLE P(id INT64, age INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE (:P {id: 1, age: 30}), (:P {id: 2, age: 30}), (:P {id: 3, age: 40})
+
+query
+MATCH (a:P) RETURN a.age AS k, count(a.age), count(*) ORDER BY k
+----
+30|2|2
+40|1|1
+
+query
+MATCH (a:P) RETURN a.age AS k, a.age + count(a.age) ORDER BY k
+----
+30|32
+40|41
+
+query
+MATCH (a:P) RETURN a.age AS k, {big: a.age > 35, n: count(a.age)} ORDER BY k
+----
+30|{big: False, n: 2}
+40|{big: True, n: 1}

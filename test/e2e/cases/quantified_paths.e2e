@@ -1,0 +1,284 @@
+# CY-90: quantified path patterns. Answers worked out by hand from this graph.
+#
+#   G(id, v)  1,1  2,2  3,3  4,4  5,1       H(id)  7
+#   E(w)      1->2 (5)  2->3 (0)  3->4 (7)  1->3 (2)  4->4 (1)  5->1 (9)
+#   F(w)      1->7 (3)  (G to H)
+setup
+CREATE NODE TABLE G(id INT64, v INT64, PRIMARY KEY(id));
+CREATE NODE TABLE H(id INT64, v INT64, PRIMARY KEY(id));
+CREATE REL TABLE E(FROM G TO G, w INT64);
+CREATE REL TABLE F(FROM G TO H, w INT64);
+UNWIND [1, 2, 3, 4] AS i CREATE (:G {id: i, v: i});
+CREATE (:G {id: 5, v: 1}), (:H {id: 7, v: 9});
+UNWIND [[1, 2, 5], [2, 3, 0], [3, 4, 7], [1, 3, 2], [4, 4, 1], [5, 1, 9]] AS t MATCH (a:G {id: t[1]}), (b:G {id: t[2]}) CREATE (a)-[:E {w: t[3]}]->(b);
+MATCH (a:G {id: 1}), (b:H {id: 7}) CREATE (a)-[:F {w: 3}]->(b);
+end
+
+case condition_per_hop
+# w > 0 drops 2->3. From 1: 1->2, 1->3, 1->3->4, 1->3->4->4.
+query
+MATCH (x:G {id: 1})((a:G)-[r:E]->(b:G) WHERE r.w > 0){1,3}(y:G) RETURN y.id
+----
+2
+3
+4
+4
+
+query
+MATCH (x:G {id: 1})-[e:E* 1..3 (t, n | WHERE t.w > 0)]->(y:G) RETURN y.id
+----
+2
+3
+4
+4
+
+case same_as_written_out
+# {1,2} from every G: one hop and two hops, by hand as joins.
+query
+MATCH (x:G)((a)-[r:E]->(b) WHERE a.v < b.v){1,2}(y) RETURN x.id, y.id
+----
+1|2
+1|3
+1|3
+1|4
+2|3
+2|4
+3|4
+
+query
+MATCH (a:G)-[r:E]->(b:G) WHERE a.v < b.v RETURN a.id, b.id UNION ALL MATCH (a:G)-[r:E]->(m:G)-[s:E]->(b:G) WHERE a.v < m.v AND m.v < b.v RETURN a.id, b.id
+----
+1|2
+1|3
+1|3
+1|4
+2|3
+2|4
+3|4
+
+case condition_reads_both_ends_and_the_rel
+query
+MATCH (x:G {id: 1})((a)-[r:E]->(b) WHERE r.w > a.v AND b.v > a.v){1,2}(y) RETURN y.id
+----
+2
+3
+4
+
+case anchors_are_optional_and_labels_of_the_hop_hold_at_each_end
+query
+MATCH ((a:G)-[r:F]->(b:H)){1,2} RETURN a[1].id, b[1].id
+----
+1|7
+
+query
+MATCH (x)((a)-[:E|F]->(b:H)){1} RETURN x.id
+----
+1
+
+query
+MATCH ((a:G {id: 4})-[r:E]->(b:G {id: 4})){2} RETURN size(r)
+----
+2
+
+case zero_iterations
+# The anchors are one node; the inner conditions have nothing to hold for.
+query
+MATCH (x:G {id: 1})((a)-[r:E]->(b) WHERE r.w > 100){0,2}(y) RETURN y.id, size(r), size(a), size(b)
+----
+1|0|0|0
+
+query
+MATCH (x:G {id: 2})((a)-[r:E]->(b) WHERE r.w >= 0)*(y:G {id: 3}) RETURN size(r)
+----
+1
+
+query
+MATCH (x:G {id: 5})((a)-[r:E]->(b)){,1}(y) RETURN y.id, size(r)
+----
+5|0
+1|1
+
+case group_variables_are_lists
+query ordered
+MATCH (x:G {id: 5})((a)-[r:E]->(b)){2}(y:G {id: 2}) RETURN [n IN a | n.id], [n IN b | n.id], [t IN r | t.w], x.id, y.id
+----
+[5, 1]|[1, 2]|[9, 5]|5|2
+
+query
+MATCH (x:G {id: 5})((a)-[r:E]->(b)){2}(y:G {id: 2}) WITH a, r RETURN size(a), r[2].w, a[2].id
+----
+2|5|1
+
+query
+MATCH (x:G {id: 5})((a)-[r:E]->(b)){2}(y:G {id: 2}) UNWIND a AS n RETURN n.id
+----
+5
+1
+
+query
+MATCH (x:G {id: 5})((a)-[r:E]->(b)){2}(y:G {id: 2}) WITH * RETURN x.id, y.id, size(a), size(b), size(r)
+----
+5|2|2|2|2
+
+case named_paths_and_more_around_it
+query
+MATCH p = (x:G {id: 5})((a)-[r:E]->(b)){2}(y:G {id: 2}) RETURN length(p), size(nodes(p)), size(rels(p))
+----
+2|3|2
+
+query
+MATCH (h:H)<-[f:F]-(x:G)((a)-[r:E]->(b) WHERE r.w < 3){1,1}(y:G)-[:E]->(z) RETURN f.w, x.id, y.id, z.id
+----
+3|1|3|4
+
+query
+MATCH (s:G {id: 5})((a)-[r:E]->(b)){1}((c)-[t:E]->(d)){1}(y) RETURN y.id, r[1].w, t[1].w
+----
+2|9|5
+3|9|2
+
+case right_to_left_and_undirected
+query
+MATCH (y:G {id: 3})((a)<-[r:E]-(b)){1,2}(x) RETURN x.id, [n IN a | n.id]
+----
+2|[3]
+1|[3]
+1|[3, 2]
+5|[3, 1]
+
+query
+MATCH (x:G {id: 3})((a)-[r:E]-(b) WHERE a.v > b.v){1,2}(y) RETURN y.id, [t IN r | t.w]
+----
+1|[2]
+2|[0]
+1|[0, 5]
+
+case undirected_hop_with_different_ends
+query
+MATCH (x:G {id: 1})((a:G)-[r:F]-(b:H)){1}(y) RETURN label(y), y.id
+----
+H|7
+
+query
+MATCH (x:H)((a:G)-[r:F]-(b:H)){1}(y) RETURN x.id
+----
+
+case other_ways_to_start_and_read
+query
+MATCH (x:G) WHERE x.id = 1 MATCH (x)((a)-[r:E]->(b) WHERE r.w = 2){1}(y) RETURN y.id
+----
+3
+
+query
+MATCH (x:G {id: 1}) RETURN EXISTS { MATCH (x)((a)-[r:E]->(b) WHERE r.w = 2){1}(y) } AS yes, COUNT { MATCH (x)((a)-[r:E]->(b)){1,2}(y) } AS paths
+----
+True|4
+
+query
+MATCH (x:G {id: 1}) OPTIONAL MATCH (x)((a)-[r:E]->(b) WHERE r.w > 100){1}(y) RETURN y.id, r
+----
+NULL|NULL
+
+case valid_time_applies_to_every_hop
+statement ok
+CREATE NODE TABLE VN(id INT64, PRIMARY KEY(id))
+
+statement ok
+CREATE REL TABLE VE(FROM VN TO VN, vf INT64, vt INT64, VALID TIME (vf, vt))
+
+statement ok
+UNWIND [1, 2, 3] AS i CREATE (:VN {id: i})
+
+statement ok
+MATCH (a:VN {id: 1}), (b:VN {id: 2}) CREATE (a)-[:VE {vf: 0, vt: 10}]->(b)
+
+statement ok
+MATCH (a:VN {id: 2}), (b:VN {id: 3}) CREATE (a)-[:VE {vf: 5, vt: 20}]->(b)
+
+query
+MATCH (x:VN {id: 1})((a)-[r:VE]->(b)){1,2}(y) AT VALID TIME 2 RETURN y.id
+----
+2
+
+query
+MATCH (x:VN {id: 1})((a)-[r:VE]->(b)){1,2}(y) AT VALID TIME 7 RETURN y.id
+----
+2
+3
+
+query
+MATCH (x:VN {id: 1})-[r:VE*1..2]->(y) AT VALID TIME 7 RETURN y.id
+----
+2
+3
+
+case hops_over_several_rel_tables_and_anchors_of_other_tables
+query
+MATCH (x:G {id: 1})((a)-[r]->(b) WHERE r.w > 0){1,2}(y) RETURN label(y), y.id
+----
+G|2
+G|3
+H|7
+G|4
+
+query
+MATCH (x:H)((a)-[r:E]->(b)){1}(y) RETURN y.id
+----
+
+query
+MATCH (x:G {id: 1})-[:F]->()((a)-[:E]->(b)){1}(y) RETURN y.id
+----
+
+query
+MATCH ((a:G)-[r:F]->(b:G) WHERE r.w > 0){1} RETURN a
+----
+
+query
+MATCH (x:H)((a)-[r:E]->(b)){0,1}(y) RETURN y.id
+----
+
+case parameters_and_semantics
+param t = 4
+query
+MATCH (x:G {id: 1})((a)-[r:E]->(b) WHERE r.w > $t){1}(y) RETURN y.id
+----
+2
+
+statement ok
+CALL recursive_pattern_semantic = 'TRAIL'
+
+query
+MATCH (x:G {id: 3})((a)-[r:E]->(b)){1,3}(y) RETURN y.id, size(r)
+----
+4|1
+4|2
+
+case batch_of_starts
+batch
+params s=1
+params s=5
+MATCH (x:G {id: $s})((a)-[r:E]->(b)){1}(y) RETURN y.id
+----
+0|2
+0|3
+1|1
+
+case the_inner_pattern_sees_only_itself
+statement error BINDER
+MATCH (z:G) MATCH (x:G)((a)-[r:E]->(b) WHERE a.v > z.v){1}(y) RETURN y
+
+statement error BINDER
+MATCH (a:G)((a)-[r:E]->(b)){1}(y) RETURN y
+
+statement error BINDER
+MATCH ((a)-[r:E]->(b)){3,1} RETURN a
+
+statement error BINDER
+CREATE ((a:G)-[r:E]->(b:G)){1}
+
+statement error BINDER
+MATCH ((a)-[r:E]->(b)){1} RETURN a.v
+
+statement error BINDER
+MATCH ((a)-[r:E]->(b) WHERE count(*) > 1){1} RETURN a
+

@@ -1,0 +1,7 @@
+# creek: Cypher on the GPU over PostgreSQL tables (prototype)
+comment = 'GPU graph queries (Cypher) over PostgreSQL tables'
+default_version = '0.1'
+module_pathname = 'creek'
+relocatable = false
+schema = creek
+superuser = true
