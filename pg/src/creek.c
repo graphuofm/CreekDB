@@ -34,7 +34,11 @@
 #include "utils/tuplestore.h"
 #include "utils/wait_event.h"
 
+#if PG_VERSION_NUM >= 180000
 PG_MODULE_MAGIC_EXT(.name = "creek", .version = "0.1");
+#else
+PG_MODULE_MAGIC;
+#endif
 
 CreekShared *creek_shared = NULL;
 char	   *creek_database = NULL;
@@ -43,13 +47,16 @@ int			creek_gpu_memory_mb = 1024;
 int			creek_host_memory_mb = 2048;
 int			creek_query_timeout_ms = 60000;
 
+#if PG_VERSION_NUM >= 150000
 static shmem_request_hook_type prev_shmem_request_hook = NULL;
+#endif
 static shmem_startup_hook_type prev_shmem_startup_hook = NULL;
 
 #ifndef CREEK_DEFAULT_ENGINE
 #define CREEK_DEFAULT_ENGINE "libcreekdb.so"
 #endif
 
+#if PG_VERSION_NUM >= 150000
 static void
 creek_shmem_request(void)
 {
@@ -57,6 +64,7 @@ creek_shmem_request(void)
 		prev_shmem_request_hook();
 	RequestAddinShmemSpace(MAXALIGN(sizeof(CreekShared)));
 }
+#endif
 
 static void
 creek_shmem_startup(void)
@@ -110,8 +118,12 @@ _PG_init(void)
 							PGC_SIGHUP, 0, NULL, NULL, NULL);
 	MarkGUCPrefixReserved("creek");
 
+#if PG_VERSION_NUM >= 150000
 	prev_shmem_request_hook = shmem_request_hook;
 	shmem_request_hook = creek_shmem_request;
+#else
+	RequestAddinShmemSpace(MAXALIGN(sizeof(CreekShared)));	/* PostgreSQL 14: no request hook */
+#endif
 	prev_shmem_startup_hook = shmem_startup_hook;
 	shmem_startup_hook = creek_shmem_startup;
 

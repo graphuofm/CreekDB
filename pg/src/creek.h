@@ -23,6 +23,8 @@
 #include "storage/spin.h"
 #include "storage/shm_mq.h"
 
+#include "creek_compat.h"
+
 #define CREEK_QUEUE_SIZE 64
 #define CREEK_MQ_SIZE (256 * 1024)
 

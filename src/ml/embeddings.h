@@ -13,8 +13,8 @@
 // Project the graph with direction := 'BOTH' for the undirected neighbourhood the paper uses.
 //
 // node2vec (Grover & Leskovec, KDD 2016): walksPerNode walks of walkLength steps from every vertex
-// with return parameter p and in-out parameter q (cuGraph's node2vec_random_walks on the CSR,
-// zero copy), then skip-gram with negative sampling trained on the GPU (word2vec's update rule:
+// with return parameter p and in-out parameter q (our walks on the CSR, graph::own::node2vecWalks,
+// weighted when `weights` is given), then skip-gram with negative sampling trained on the GPU (word2vec's update rule:
 // window, negatives drawn from walk frequency^0.75, learning rate decaying linearly to 1e-4 of the
 // start; lock-free updates across walks, so the result varies slightly from run to run).
 

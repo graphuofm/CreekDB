@@ -22,9 +22,10 @@ import atexit as _atexit
 from importlib import import_module as _import_module
 
 
-# The base needs libcudf, RMM and kvikio. cuGraph and cuVS are used through plug-ins that the engine loads on
-# first use (graph algorithms, vector indexes); their wheels come with the extras creekdb[graph] / creekdb[vector]
-# and are loaded only then, so `import creekdb` stays small.
+# The base needs libcudf, RMM and kvikio; every graph algorithm is built in. cuVS is used through a plug-in that
+# the engine loads on first use (vector indexes); its wheels come with the extra creekdb[vector] and are loaded
+# only then, so `import creekdb` stays small. No query loads the cuGraph plug-in any more (only the comparison
+# tests do); the entry for it below stays while the plug-in and the extra creekdb[graph] do.
 _BASE_WHEELS = ("rapids_logger", "librmm", "libkvikio", "libcudf")
 _PLUGIN_WHEELS = {"cugraph": ("libraft", "libcuvs", "libcugraph"), "cuvs": ("libraft", "libcuvs")}
 

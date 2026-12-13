@@ -48,7 +48,7 @@ reached too does a statement fail, with an error that names both limits.
 ### What the device memory limit covers
 
 `gpuMemoryLimit` bounds the bytes the engine has allocated on the device at any moment: cached column chunks, topologies
-and indexes, intermediate results, results not yet released, and what cuDF, cuGraph and cuVS allocate while they work for
+and indexes, intermediate results, results not yet released, and what cuDF and cuVS allocate while they work for
 it. That figure never passes the limit. The process as `nvidia-smi` shows it holds more, because three things sit outside
 it (measured on an RTX A5000 with CUDA 12.6):
 
@@ -198,7 +198,7 @@ For users:
 | `CREEKDB_GPU_IDLE_TRIM_MS` | milliseconds without a running statement after which device memory the process holds but does not use goes back to the driver; 1000 otherwise, 0 = never (the process then keeps up to its limit) |
 | `CUDA_DEVICE_MAX_CONNECTIONS` | hardware queues per CUDA context. The shell sets it to 2 unless it is set already, to start faster; the library keeps the driver's default. Set it higher to run many shell queries at once |
 | `CUDA_MODULE_LOADING` | the usual CUDA meaning. CreekDB does not set it: CUDA 12.2 and later load GPU code lazily (`LAZY`) by default, which keeps a process at a few hundred MB of host and device memory. With an older CUDA, or if it is set to `EAGER`, every kernel of libcudf is loaded at start (measured: 5.3 GB host and 1.4 GB device memory instead of 0.7 GB and 0.26 GB); set `CUDA_MODULE_LOADING=LAZY` before the process starts in that case |
-| `CREEKDB_PLUGIN_PATH` | directories (`:` separated) to look for the plug-ins in: `libcreekdb_cugraph.so` (graph algorithms through cuGraph), `libcreekdb_cuvs.so` (vector indexes), `libcreekdb_duckdb.so`, `_sqlite`, `_postgres`, `_httpfs`, `_llm` (connectors). Only absolute directories count. Otherwise the directory of libcreekdb, and in Python also that of the `creekdb_connectors` package installed next to `creekdb`; the working directory is never searched. A missing plug-in, or a missing library it needs, makes the statement that needs it fail with the package to install |
+| `CREEKDB_PLUGIN_PATH` | directories (`:` separated) to look for the plug-ins in: `libcreekdb_cugraph.so` (cuGraph; no query loads it, all graph algorithms are built in, only the comparison tests use it), `libcreekdb_cuvs.so` (vector indexes), `libcreekdb_duckdb.so`, `_sqlite`, `_postgres`, `_httpfs`, `_llm` (connectors). Only absolute directories count. Otherwise the directory of libcreekdb, and in Python also that of the `creekdb_connectors` package installed next to `creekdb`; the working directory is never searched. A missing plug-in, or a missing library it needs, makes the statement that needs it fail with the package to install |
 | `CUDA_VISIBLE_DEVICES` | the usual CUDA meaning; mentioned in the error when it leaves no GPU |
 | `HOME` | home of `~/.creekdb_history`, the extension directory and the httpfs cache |
 | `CREEKDB_EXTENSION_DIR` | where extensions are installed; `~/.creekdb/extension/<version>/<platform>` otherwise |

@@ -111,8 +111,8 @@ The wheel:
   they pass std::string, std::function, shared_ptr and exceptions to each other. RAPIDS' libraries keep the
   system's libstdc++.so.6. The CUDA runtime is linked statically; libgcc_s is the system's, libcuda the
   driver's. Everything RAPIDS is a dependency, resolved through `import creekdb` loading it.
-- Graph algorithms and vector indexes are plug-ins in the wheel (`libcreekdb_cugraph.so`, `libcreekdb_cuvs.so`) that load
-  cuGraph / cuVS on first use. `pip install creekdb` brings only libcudf, RMM, kvikio, NVRTC and what they need: 11 wheels,
+- Every graph algorithm is built in. Vector indexes are a plug-in in the wheel (`libcreekdb_cuvs.so`) that loads cuVS on
+  first use; the wheel still carries `libcreekdb_cugraph.so`, which no query loads. `pip install creekdb` brings only libcudf, RMM, kvikio, NVRTC and what they need: 11 wheels,
   0.90 GB download, 1.61 GB installed (measured 2026-12-07; the creekdb wheel is 53 MB / 170 MB of it). `creekdb[graph,vector,connectors]`:
   20 wheels, 4.02 GB download, 6.22 GB installed (libcugraph 0.97 GB, cuBLAS 0.58, cuVS 0.39, cuSPARSE 0.37,
   cuSOLVER 0.34, NCCL 0.34 of the download; the connectors wheel 39 MB / 120 MB). Without them such a query fails and names the extra.

@@ -12,7 +12,7 @@ SELECT * FROM creek.cypher('g',
 
 CreekDB has two parts:
 
-- **creek**, a PostgreSQL 18 extension. You say which tables are nodes and which are relationships,
+- **creek**, an extension for PostgreSQL 14 to 18. You say which tables are nodes and which are relationships,
   and ask Cypher questions from SQL. A background worker keeps a copy of the graph on the GPU and
   answers there.
 - **the engine** (`libcreekdb`), which also works on its own as an embedded graph database: Cypher,
@@ -47,6 +47,12 @@ shared_preload_libraries = 'creek'
 dynamic_library_path = '/path/to/CreekDB/build/release/pg/lib:$libdir'
 extension_control_path = '/path/to/CreekDB/build/release/pg/share:$system'
 ```
+
+That is for PostgreSQL 18, which the build targets by default. For 14 to 17, point the build at that
+server (`cmake -B build/release -DCREEKDB_PG_CONFIG=<its pg_config>`, then `scripts/build.sh creek`),
+leave out `extension_control_path` (new in 18) and copy `build/release/pg/share/extension/creek.*` into
+the server's `$(pg_config --sharedir)/extension`.
+The prebuilt release installs into any of them with `install.sh` ([`docs/install.md`](docs/install.md)).
 
 Then, in the database named by `creek.database` (default `postgres`):
 

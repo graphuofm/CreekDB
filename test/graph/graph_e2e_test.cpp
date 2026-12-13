@@ -716,3 +716,20 @@ TEST_F(GraphE2ETest, LazyPathPredicatesMatchWholeTableMasks) {
     EXPECT_EQ(graph::unifiedTopologyBuilds(), built + 1);
     EXPECT_GT(std::stoll(after[0][0]), std::stoll(first[0][0])) << "a rel more from node 1";
 }
+
+// owngraph2: with gpu_deterministic (CFG-35) our Leiden gives the same communities every run (COMMUNITY_SUMMARIES is
+// its Cypher entry; betweenness has none, its deterministic mode is checked in own_graph2_test).
+TEST_F(GraphE2ETest, DeterministicLeidenCommunities) {
+    run("CREATE NODE TABLE D(id INT64, txt STRING, PRIMARY KEY(id)); CREATE REL TABLE DE(FROM D TO D);");
+    run("UNWIND range(0, 399) AS i CREATE (:D {id: i, txt: 'w' + CAST(i % 37 AS STRING) + ' v' + CAST(i % 11 AS STRING)});");
+    // Blocks of 20 joined densely inside, sparsely across.
+    run("MATCH (a:D), (b:D) WHERE a.id < b.id AND ((a.id / 20 = b.id / 20 AND (a.id * 7 + b.id * 3) % 4 <> 0) OR "
+        "(a.id * 31 + b.id * 17) % 997 = 0) CREATE (a)-[:DE]->(b);");
+    run("CALL PROJECT_GRAPH('DG', ['D'], ['DE'], direction := 'BOTH');");
+    run("CALL gpu_deterministic = true;");
+    const std::string query = "CALL COMMUNITY_SUMMARIES('DG', 'txt') RETURN community, size, summary, members "
+                              "ORDER BY community;";
+    auto first = rows(query);
+    EXPECT_GT(first.size(), 5u);
+    EXPECT_EQ(rows(query), first);
+}

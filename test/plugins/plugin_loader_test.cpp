@@ -2,7 +2,10 @@
 // libcreekdb: this binary links neither libcugraph, libcuvs, libduckdb, libpq nor libsqlite3 (test/plugins/
 // CMakeLists.txt), so a plug-in that cannot find its library, or a symbol libcreekdb does not provide, fails
 // here, where graph_test, ml_test and the extension tests (which link those libraries themselves) would
-// not notice. Also: a plug-in of another release is refused with a message that says so.
+// not notice. Also: a plug-in of another release is refused with a message that says so, and only absolute
+// directories are searched. No query loads the cuGraph plug-in any more (every graph algorithm is our own
+// kernel): the loader's behavior is tested on cuVS and the connectors, and the cuGraph plug-in, which the
+// comparison tests own_algorithms_test / own_graph2_test still use, is opened through plugins::available.
 // Each TEST runs in its own process under ctest (a process loads a plug-in once).
 #include <gtest/gtest.h>
 
@@ -14,6 +17,7 @@
 #include <unistd.h>
 
 #include "creekdb/creekdb.h"
+#include "plugins/loader.h"
 
 #ifndef CREEKDB_MISMATCH_PLUGIN_DIR
 #error "CREEKDB_MISMATCH_PLUGIN_DIR: the directory of the plug-ins built for another release"
@@ -117,13 +121,24 @@ protected:
     std::unique_ptr<Connection> conn_;
 };
 
-TEST_F(PluginLoaderTest, CugraphPluginRunsAnAlgorithm) {
+// The graph algorithms are our own kernels: with the cuGraph plug-in installed, none of them loads it.
+// The plug-in itself still loads through the loader (its libcugraph resolves, every symbol it takes from
+// libcreekdb exists), on first use only.
+TEST_F(PluginLoaderTest, CugraphPluginLoadsOnlyWhenAsked) {
     open();
     graph();
-    EXPECT_FALSE(mapped("libcugraph")) << "libcugraph before any cuGraph algorithm";
     EXPECT_EQ(q("CALL wcc('G') RETURN count(DISTINCT group_id);"), "2");
+    EXPECT_EQ(q("CALL scc('G') RETURN count(DISTINCT group_id);"), "10");
+    EXPECT_EQ(q("CALL page_rank('G') RETURN count(*);"), "10");
+    EXPECT_EQ(q("CALL louvain('G') RETURN count(*);"), "10");
+    EXPECT_EQ(q("CALL NODE2VEC('G', dimension := 4, walk_length := 3, walks_per_node := 1, epochs := 1) RETURN count(*);"),
+        "10");
+    EXPECT_FALSE(mapped("libcreekdb_cugraph.so")) << "a graph algorithm loaded the cuGraph plug-in";
+    EXPECT_FALSE(mapped("libcugraph"));
+    ASSERT_TRUE(plugins::available("cugraph"));
     EXPECT_TRUE(mapped("libcreekdb_cugraph.so"));
     EXPECT_TRUE(mapped("libcugraph"));
+    EXPECT_NE(plugins::cugraph("test").wcc, nullptr);
 }
 
 TEST_F(PluginLoaderTest, CuvsPluginRunsAVectorQuery) {
@@ -164,16 +179,21 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
     setenv("CREEKDB_PLUGIN_PATH", CREEKDB_MISMATCH_PLUGIN_DIR, 1);
     open();
     graph();
-    const std::string wcc = q("CALL wcc('G') RETURN count(*);");
-    EXPECT_NE(wcc.find("was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION), std::string::npos) << wcc;
-    EXPECT_NE(wcc.find("Install the plug-in of the same release"), std::string::npos) << wcc;
+    const std::string index = q("CALL CREATE_VECTOR_INDEX('N', 'v1', 'emb');");
+    EXPECT_NE(index.find("libcreekdb_cuvs.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
+        std::string::npos) << index;
+    EXPECT_NE(index.find("Install the plug-in of the same release"), std::string::npos) << index;
+    EXPECT_FALSE(mapped("libcuvs"));
     const std::string load = q("LOAD duckdb;");
     EXPECT_NE(load.find("libcreekdb_duckdb.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
         std::string::npos) << load;
     // A relative directory is not searched.
     setenv("CREEKDB_PLUGIN_PATH", ".", 1);
-    const std::string relative = q("CALL wcc('G') RETURN count(*);");
+    const std::string relative = q("CALL CREATE_VECTOR_INDEX('N', 'v2', 'emb');");
+    EXPECT_NE(relative.find("vector index: needs the cuVS plug-in"), std::string::npos) << relative;
     EXPECT_NE(relative.find("(no directory)"), std::string::npos) << relative;
+    const std::string relativeLoad = q("LOAD sqlite;");
+    EXPECT_NE(relativeLoad.find("(no directory)"), std::string::npos) << relativeLoad;
     EXPECT_EQ(q("MATCH (n:N) RETURN count(*);"), "10");
 }
 

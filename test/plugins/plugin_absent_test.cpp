@@ -1,8 +1,8 @@
 // light: the base library without its plug-ins (src/plugins). CREEKDB_PLUGIN_PATH points at an empty
-// directory, as on an install without creekdb[graph] / creekdb[vector]: ordinary queries and the algorithms
-// that are our own kernels run, cuGraph algorithms and vector indexes fail with a message naming what to
-// install, and neither libcugraph nor libcuvs (nor the CUDA math libraries they bring) is ever loaded.
-// The same for the connector extensions and their client libraries.
+// directory, as on an install without creekdb[vector] or the connectors: ordinary queries and every graph
+// algorithm run (all are our own kernels; no Cypher statement needs cuGraph), vector indexes fail with a
+// message naming what to install, and neither libcugraph nor libcuvs (nor the CUDA math libraries they
+// bring) is ever loaded. The same for the connector extensions and their client libraries.
 // Its own binary: a process loads a plug-in once, so this must run before anything else could.
 #include <gtest/gtest.h>
 
@@ -66,24 +66,15 @@ TEST_F(PluginAbsentTest, CoreRunsQueriesAndOwnAlgorithms) {
     graph();
     EXPECT_EQ(q("MATCH (a:N)-[:E]->(b:N)-[:E]->(c:N) RETURN count(*);"), "10");
     EXPECT_EQ(q("MATCH (n:N) RETURN n.id % 2 AS k, count(*) AS c ORDER BY k;"), "0|5\n1|5");
-    // PageRank and Louvain are our own kernels, not cuGraph's.
+    // Every graph algorithm is our own kernel, none cuGraph's (NODE2VEC and Leiden: below).
     EXPECT_EQ(q("CALL page_rank('G') RETURN count(*);"), "10");
     EXPECT_EQ(q("CALL louvain('G') RETURN count(*);"), "10");
+    EXPECT_EQ(q("CALL wcc('G') RETURN count(DISTINCT group_id);"), "1"); // the graph is one 10-cycle
+    EXPECT_EQ(q("CALL scc('G') RETURN count(DISTINCT group_id);"), "1");
     EXPECT_FALSE(mapped("libcugraph")) << "the base library loaded libcugraph";
     EXPECT_FALSE(mapped("libcuvs"));
     EXPECT_FALSE(mapped("libcublas"));
     EXPECT_FALSE(mapped("libcusolver"));
-}
-
-TEST_F(PluginAbsentTest, CugraphAlgorithmNamesTheExtra) {
-    graph();
-    const std::string r = q("CALL wcc('G') RETURN count(*);");
-    EXPECT_NE(r.find("CALL weakly_connected_components: needs the cuGraph plug-in"), std::string::npos) << r;
-    EXPECT_NE(r.find("pip install 'creekdb[graph]'"), std::string::npos) << r;
-    EXPECT_NE(r.find(emptyDir), std::string::npos) << r;
-    // The connection still works afterwards.
-    EXPECT_EQ(q("MATCH (n:N) RETURN count(*);"), "10");
-    EXPECT_FALSE(mapped("libcugraph"));
 }
 
 TEST_F(PluginAbsentTest, VectorIndexNamesTheExtra) {
@@ -91,6 +82,7 @@ TEST_F(PluginAbsentTest, VectorIndexNamesTheExtra) {
     const std::string r = q("CALL CREATE_VECTOR_INDEX('N', 'v', 'emb');");
     EXPECT_NE(r.find("vector index: needs the cuVS plug-in"), std::string::npos) << r;
     EXPECT_NE(r.find("pip install 'creekdb[vector]'"), std::string::npos) << r;
+    EXPECT_NE(r.find(emptyDir), std::string::npos) << r; // where it looked
     // Row-wise distances are our own kernels.
     EXPECT_EQ(q("RETURN round(array_distance([0.0, 3.0], [4.0, 0.0]), 6) AS d;"), "5.0");
     EXPECT_FALSE(mapped("libcuvs"));
@@ -111,6 +103,28 @@ TEST_F(PluginAbsentTest, ConnectorNamesTheExtra) {
     for (const char* library : {"libduckdb", "libpq.", "libsqlite3"}) {
         EXPECT_FALSE(mapped(library)) << library;
     }
+}
+
+// NODE2VEC's walks and COMMUNITY_SUMMARIES' Leiden are our own kernels too (owngraph2): they were the last
+// statements that needed the cuGraph plug-in.
+TEST_F(PluginAbsentTest, Node2VecAndLeidenNeedNoPlugin) {
+    graph();
+    EXPECT_EQ(q("CALL NODE2VEC('G', dimension := 4, walk_length := 5, walks_per_node := 2, p := 0.5, q := 2.0) "
+                "RETURN count(*);"),
+        "10");
+    // Two 4-cliques joined by one edge: two communities.
+    ASSERT_EQ(q("CREATE NODE TABLE T(id INT64, txt STRING, PRIMARY KEY(id));").rfind("ERROR", 0), std::string::npos);
+    ASSERT_EQ(q("CREATE REL TABLE TE(FROM T TO T);").rfind("ERROR", 0), std::string::npos);
+    ASSERT_EQ(q("UNWIND range(0, 7) AS i CREATE (:T {id: i, txt: 'word' + CAST(i AS STRING)});").rfind("ERROR", 0),
+        std::string::npos);
+    ASSERT_EQ(q("MATCH (a:T), (b:T) WHERE a.id < b.id AND (a.id / 4 = b.id / 4 OR (a.id = 3 AND b.id = 4)) "
+                "CREATE (a)-[:TE]->(b);")
+                  .rfind("ERROR", 0),
+        std::string::npos);
+    ASSERT_EQ(q("CALL PROJECT_GRAPH('H', ['T'], ['TE']);").rfind("ERROR", 0), std::string::npos);
+    EXPECT_EQ(q("CALL COMMUNITY_SUMMARIES('H', 'txt') RETURN community, size ORDER BY community;"), "0|4\n1|4");
+    EXPECT_FALSE(mapped("libcreekdb_cugraph"));
+    EXPECT_FALSE(mapped("libcugraph"));
 }
 
 } // namespace

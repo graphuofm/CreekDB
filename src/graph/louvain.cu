@@ -43,13 +43,6 @@ void canonicalSums(double* out, int64_t outSize, const int64_t* keys, const doub
         thrust::make_counting_iterator<int64_t>(groups), [=] __device__(int64_t i) { out[gk[i]] = gs[i]; });
 }
 
-struct LevelGraph {
-    int64_t n = 0;
-    Csr csr;
-    rmm::device_uvector<double> weight = deviceVector<double>(0);   // per position
-    rmm::device_uvector<double> selfWeight = deviceVector<double>(0); // per vertex
-};
-
 __device__ __forceinline__ bool higherPriority(uint64_t pa, int64_t a, uint64_t pb, int64_t b) {
     return pa > pb || (pa == pb && a > b);
 }
@@ -251,6 +244,16 @@ bool localMoving(const LevelGraph& g, rmm::device_uvector<int64_t>& comm,
 }
 
 } // namespace
+
+bool louvainLocalMoving(const LevelGraph& g, rmm::device_uvector<int64_t>& comm, rmm::device_uvector<double>& tot,
+    const rmm::device_uvector<double>& k, double m2, double threshold, double resolution, uint64_t seed,
+    bool deterministic) {
+    return localMoving(g, comm, tot, k, m2, threshold, resolution, seed, deterministic);
+}
+
+void louvainCanonicalSums(double* out, int64_t outSize, const int64_t* keys, const double* values, int64_t n) {
+    canonicalSums(out, outSize, keys, values, n);
+}
 
 LouvainResult gpuLouvain(const CsrView& graph, const double* weights, int64_t maxLevels,
     double threshold, double resolution, bool deterministic, const int64_t* initial) {

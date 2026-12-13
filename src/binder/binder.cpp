@@ -1376,7 +1376,14 @@ BoundUnwind Binder::bindUnwind(const parser::Expr& list, const std::string& alia
     BoundUnwind bound;
     bound.list = bindExpr(list, scope);
     auto id = bound.list->type.id();
-    if (id == TypeID::ANY) {
+    const bool untypedParameter = id == TypeID::ANY && bound.list->kind == ExprKind::PARAMETER;
+    if (untypedParameter && options_.preparing) {
+        // CT-2: prepare() does not know the parameter's type yet; execution binds again with the value's
+        // type. Until then the elements are ANY, as a bare parameter is (not INT64: `timestamp(x)` of a
+        // list of strings would fail to prepare).
+        bound.list = expr::parameter(bound.list->name, LogicalType::list(TypeID::ANY));
+        id = TypeID::LIST;
+    } else if (id == TypeID::ANY) {
         // UNWIND NULL / an untyped parameter: a list of ANY.
         bound.list = expr::castIfNeeded(bound.list, LogicalType::list(TypeID::INT64));
         id = TypeID::LIST;

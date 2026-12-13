@@ -32,7 +32,7 @@ std::string upperName(std::string_view s) {
 
 struct TemporalColumns {
     bool any = false; // some table of the variable has the columns
-    bool mixed = false; // and some has not: its rows read NULL there and are always valid
+    bool mixed = false; // and some has not: its rows hold at every instant (withoutValidTime)
     std::string first, second;
 };
 
@@ -64,6 +64,21 @@ TemporalColumns columnsOf(const catalog::Catalog& catalog, const std::vector<con
     }
     (void)catalog;
     return c;
+}
+
+// In a variable over tables with and without VALID TIME: true on the rows of the tables without,
+// which hold at every instant. The test is on the table, not on a NULL start: in a table with VALID
+// TIME a NULL start is never valid (V20, CT-1), as in a pattern over that table alone.
+template <typename Variable>
+ExprPtr withoutValidTime(Variable& var, const std::vector<const catalog::TableEntry*>& tables) {
+    std::vector<ExprPtr> names;
+    for (const auto* t : tables) {
+        if (!t->temporal.hasValidTime()) {
+            names.push_back(expr::literal(Value(t->name)));
+        }
+    }
+    var.label = true;
+    return expr::in(expr::column(0, TypeID::STRING, var.labelColumn()), expr::list(std::move(names)));
 }
 
 std::vector<const catalog::TableEntry*> nodeTablesOf(const catalog::Catalog& catalog, const NodeVariable& n) {
@@ -141,17 +156,19 @@ void Binder::addRecursiveValidity(RelVariable& rel, const std::function<ExprPtr(
         }
     }
     auto add = [](ExprPtr& target, const ExprPtr& condition) { target = target ? expr::andOf(target, condition) : condition; };
-    const auto relColumns = columnsOf(catalog_, relTablesOf(catalog_, *info.relVar), false, nameOf(rel.name, rel.id));
+    const auto relTables = relTablesOf(catalog_, *info.relVar);
+    const auto relColumns = columnsOf(catalog_, relTables, false, nameOf(rel.name, rel.id));
     if (relColumns.any) {
         const auto from = relProperty(*info.relVar, relColumns.first);
         const auto ok = valid(from, relProperty(*info.relVar, relColumns.second));
-        add(info.relPredicate, relColumns.mixed ? expr::orOf(expr::isNull(from), ok) : ok);
+        add(info.relPredicate, relColumns.mixed ? expr::orOf(withoutValidTime(*info.relVar, relTables), ok) : ok);
     }
-    const auto nodeColumns = columnsOf(catalog_, nodeTablesOf(catalog_, *info.nodeVar), false, nameOf(rel.name, rel.id));
+    const auto nodeTables = nodeTablesOf(catalog_, *info.nodeVar);
+    const auto nodeColumns = columnsOf(catalog_, nodeTables, false, nameOf(rel.name, rel.id));
     if (nodeColumns.any) {
         const auto from = nodeProperty(*info.nodeVar, nodeColumns.first);
         const auto ok = valid(from, nodeProperty(*info.nodeVar, nodeColumns.second));
-        add(info.nodePredicate, nodeColumns.mixed ? expr::orOf(expr::isNull(from), ok) : ok);
+        add(info.nodePredicate, nodeColumns.mixed ? expr::orOf(withoutValidTime(*info.nodeVar, nodeTables), ok) : ok);
     }
 }
 
@@ -186,11 +203,11 @@ void Binder::bindTemporalQualifiers(const std::vector<parser::TemporalQualifier>
             return expr::andOf(expr::comparison(CmpOp::LE, from, at), expr::orOf(expr::isNull(to), expr::comparison(CmpOp::LT, at, to)));
         };
         for (auto& n : match.graph.nodes) {
-            auto c = columnsOf(catalog_, nodeTablesOf(catalog_, *n), false, nameOf(n->name, n->id));
+            const auto tables = nodeTablesOf(catalog_, *n);
+            auto c = columnsOf(catalog_, tables, false, nameOf(n->name, n->id));
             if (c.any) {
-                const auto from = nodeProperty(*n, c.first);
-                const auto ok = validAt(from, nodeProperty(*n, c.second));
-                match.predicates.push_back(c.mixed ? expr::orOf(expr::isNull(from), ok) : ok);
+                const auto ok = validAt(nodeProperty(*n, c.first), nodeProperty(*n, c.second));
+                match.predicates.push_back(c.mixed ? expr::orOf(withoutValidTime(*n, tables), ok) : ok);
             }
         }
         for (auto& r : match.graph.rels) {
@@ -200,11 +217,11 @@ void Binder::bindTemporalQualifiers(const std::vector<parser::TemporalQualifier>
                 }
                 continue;
             }
-            auto c = columnsOf(catalog_, relTablesOf(catalog_, *r), false, nameOf(r->name, r->id));
+            const auto tables = relTablesOf(catalog_, *r);
+            auto c = columnsOf(catalog_, tables, false, nameOf(r->name, r->id));
             if (c.any) {
-                const auto from = relProperty(*r, c.first);
-                const auto ok = validAt(from, relProperty(*r, c.second));
-                match.predicates.push_back(c.mixed ? expr::orOf(expr::isNull(from), ok) : ok);
+                const auto ok = validAt(relProperty(*r, c.first), relProperty(*r, c.second));
+                match.predicates.push_back(c.mixed ? expr::orOf(withoutValidTime(*r, tables), ok) : ok);
             }
         }
     }
@@ -249,9 +266,10 @@ void Binder::bindTemporalQualifiers(const std::vector<parser::TemporalQualifier>
             }
             return expr::function(q->kind == K::DURING_VALID_TIME ? "OVERLAPS" : "CONTAINS", {expr::function("PERIOD", {from, to}), arg});
         };
-        auto condition = [&](ExprPtr from, ExprPtr to, bool mixed) {
-            if (mixed) { // One predicate: rows of the tables without the period pass it.
-                match.predicates.push_back(expr::orOf(expr::isNull(from), exact(from, to)));
+        // `always`: in a mixed variable, the rows of its tables without VALID TIME.
+        auto condition = [&](ExprPtr from, ExprPtr to, ExprPtr always) {
+            if (always) { // One predicate: rows of the tables without the period pass it.
+                match.predicates.push_back(expr::orOf(always, exact(from, to)));
                 return;
             }
             if (q->kind == K::AT_VALID_TIME) {
@@ -289,9 +307,11 @@ void Binder::bindTemporalQualifiers(const std::vector<parser::TemporalQualifier>
             }
         };
         for (auto& n : match.graph.nodes) {
-            auto c = columnsOf(catalog_, nodeTablesOf(catalog_, *n), false, nameOf(n->name, n->id));
+            const auto tables = nodeTablesOf(catalog_, *n);
+            auto c = columnsOf(catalog_, tables, false, nameOf(n->name, n->id));
             if (c.any) {
-                condition(nodeProperty(*n, c.first), nodeProperty(*n, c.second), c.mixed);
+                condition(nodeProperty(*n, c.first), nodeProperty(*n, c.second),
+                    c.mixed ? withoutValidTime(*n, tables) : nullptr);
             }
         }
         for (auto& r : match.graph.rels) {
@@ -308,9 +328,11 @@ void Binder::bindTemporalQualifiers(const std::vector<parser::TemporalQualifier>
                 addRecursiveValidity(*r, exact);
                 continue;
             }
-            auto c = columnsOf(catalog_, relTablesOf(catalog_, *r), false, nameOf(r->name, r->id));
+            const auto tables = relTablesOf(catalog_, *r);
+            auto c = columnsOf(catalog_, tables, false, nameOf(r->name, r->id));
             if (c.any) {
-                condition(relProperty(*r, c.first), relProperty(*r, c.second), c.mixed);
+                condition(relProperty(*r, c.first), relProperty(*r, c.second),
+                    c.mixed ? withoutValidTime(*r, tables) : nullptr);
             }
         }
     }

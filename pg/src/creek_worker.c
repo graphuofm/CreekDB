@@ -1511,6 +1511,7 @@ defined_generation(const char *name, int64 *generation)
 static void
 sweep_graphs(void)
 {
+	MemoryContext caller = CurrentMemoryContext;
 	bool		any = false;
 
 	last_sweep = now_ms();
@@ -1551,6 +1552,7 @@ sweep_graphs(void)
 	}
 	PopActiveSnapshot();
 	CommitTransactionCommand();
+	MemoryContextSwitchTo(caller);	/* PostgreSQL 17 and older: the commit left TopMemoryContext current */
 	pgstat_report_activity(STATE_IDLE, NULL);
 }
 
@@ -1624,6 +1626,7 @@ static LoadedGraph *
 cypher_graph(const char *graph, const Oid *roles, int nroles)
 {
 	LoadedGraph *g = find_graph(graph);
+	MemoryContext caller = CurrentMemoryContext;
 
 	if (engine_error)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s", engine_error)));
@@ -1664,6 +1667,7 @@ cypher_graph(const char *graph, const Oid *roles, int nroles)
 	}
 	PopActiveSnapshot();
 	CommitTransactionCommand();
+	MemoryContextSwitchTo(caller);	/* PostgreSQL 17 and older: the commit left TopMemoryContext current */
 	return g;
 }
 
@@ -1726,6 +1730,7 @@ do_cypher(shm_mq_handle *mqh, const char *graph, const char *query, Jsonb *param
 static char *
 status_json(Oid roleid)
 {
+	MemoryContext caller = CurrentMemoryContext;
 	StringInfoData s;
 	bool		firstitem = true;
 
@@ -1754,6 +1759,7 @@ status_json(Oid roleid)
 			firstitem = false;
 		}
 	CommitTransactionCommand();
+	MemoryContextSwitchTo(caller);	/* PostgreSQL 17 and older: the commit left TopMemoryContext current */
 	appendStringInfoString(&s, "]}");
 	return s.data;
 }

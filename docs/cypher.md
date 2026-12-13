@@ -1520,7 +1520,7 @@ t.id
 
 ## Graph algorithms and indexes
 
-Algorithms run with cuGraph on a projected graph. `PROJECT_GRAPH(name, node tables, rel tables)`
+Algorithms run on the GPU on a projected graph. `PROJECT_GRAPH(name, node tables, rel tables)`
 projects whole tables, and `PROJECT_GRAPH_CYPHER(name, query)` projects what a query returns. Both
 last until `DROP_PROJECTED_GRAPH` or until the database closes. The algorithms include `PAGE_RANK`,
 `WCC`, `SCC`, `KCORE` (also `K_CORE_DECOMPOSITION`), `LOUVAIN` and `SPANNING_FOREST`; `node` in the

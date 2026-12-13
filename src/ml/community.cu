@@ -4,7 +4,7 @@
 //                       resolution := 1.0, rng_seed := 42)
 //     -> community INT64, size INT64, summary STRING, members LIST(INTERNAL_ID)
 //
-// Communities are Leiden's (graph/algorithms.h, cuGraph) on the projected graph; vertices without
+// Communities are Leiden's (graph/algorithms.h, our own kernels) on the projected graph; vertices without
 // edges belong to none and are left out. Members are ordered by PageRank (most central first) and
 // the summary is extractive: the text property of the first max_members members joined by " | ",
 // cut to max_words words. All on the GPU. The rows feed a summary table in Cypher:

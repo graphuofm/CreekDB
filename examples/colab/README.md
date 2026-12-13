@@ -26,8 +26,7 @@ The wheel depends on RAPIDS 26.10's libraries. Colab's own `cudf-cu12` is anothe
 Python as well, install the extra `creekdb[rapids]`, which upgrades them to 26.10 (restart the runtime when pip
 asks). Nothing below needs it.
 
-Graph algorithms such as `CALL wcc` run through a plug-in that needs libcugraph, which the extra `creekdb[graph]`
-installs. Without it the rest of the engine works, and such a call fails with a message that names the extra.
+Every graph algorithm (`CALL wcc`, `page_rank`, `louvain`, `NODE2VEC`, ...) is built in: no extra is needed.
 
 ## Cells
 
@@ -39,9 +38,9 @@ First choose **Runtime → Change runtime type → T4 GPU**. Then:
 ```
 
 ```python
-!pip install "creekdb[graph] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
+!pip install "creekdb @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
 # with cuDF / cuGraph interop in Python as well (to_cudf, to_cugraph):
-# !pip install "creekdb[graph,rapids] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
+# !pip install "creekdb[rapids] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
 ```
 
 ### A small graph

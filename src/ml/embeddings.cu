@@ -31,8 +31,8 @@
 #include <thrust/transform.h>
 
 #include "creekdb/exception.h"
-#include "plugins/loader.h"
 #include "graph/detail/device_utils.cuh"
+#include "graph/own_centrality.h"
 #include "graph/projected_graph.h"
 #include "ml/args.h"
 #include "ml/features.h"
@@ -342,17 +342,12 @@ rmm::device_uvector<float> node2vec(const CsrView& csr, const Node2VecOptions& o
     const int64_t numWalks = V * o.walksPerNode;
     auto starts = deviceVector<int64_t>(numWalks);
     thrust::transform(policy(), counting(), counting(numWalks), starts.begin(), [V] __device__(int64_t i) { return i % V; });
-    // The walks are cuGraph's (the plug-in libcreekdb_cugraph.so, plugins/plugin_api.h).
+    // The walks are ours (graph/own_walks.cu; cuGraph's until owngraph2).
     if (csr.numSources != csr.numTargets) {
-        throw RuntimeException("NODE2VEC: cuGraph needs one vertex set: the graph's source and target node counts differ");
+        throw RuntimeException("NODE2VEC: needs one vertex set: the graph's source and target node counts differ");
     }
-    const auto& api = plugins::cugraph("NODE2VEC");
-    creekdb_plugin_csr pcsr{csr.offsets, csr.indices, csr.numSources, csr.numEdges, o.symmetric ? 1 : 0, 1};
     auto walks = deviceVector<int64_t>(numWalks * (o.walkLength + 1));
-    plugins::Error error;
-    plugins::check(api.node2vec_walks(static_cast<creekdb_plugin_stream>(stream().get()), &pcsr, o.weights, starts.data(),
-                       numWalks, o.walkLength, o.p, o.q, o.rngSeed, walks.data(), error.get()),
-        error, "NODE2VEC");
+    graph::own::node2vecWalks(csr, o.weights, starts.data(), numWalks, o.walkLength, o.p, o.q, o.rngSeed, walks.data());
     return skipGram(walks.data(), numWalks, o.walkLength + 1, V, o);
 }
 

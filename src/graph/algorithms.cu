@@ -29,28 +29,15 @@
 #include "graph/detail/load_balance.cuh"
 #include "graph/detail/louvain.cuh"
 #include "graph/expand.h"
-#include "plugins/loader.h"
+#include "graph/own_basic.h"
+#include "graph/own_centrality.h"
+#include "graph/own_leiden.h"
 
 namespace creekdb::graph {
 
 using namespace detail;
 
 namespace {
-
-// cuGraph runs in the plug-in libcreekdb_cugraph.so (plugins/plugin_api.h), on our CSR without a copy.
-// Its requirements: one vertex set, neighbors sorted within each vertex (our builder guarantees it),
-// `symmetric` only for graphs with every edge both ways, `multigraph` if parallel edges may exist.
-creekdb_plugin_csr pluginCsr(const CsrView& csr, bool symmetric, bool multigraph) {
-    if (csr.numSources != csr.numTargets) {
-        throw RuntimeException("cuGraph needs one vertex set: the graph's source and target node counts differ");
-    }
-    return creekdb_plugin_csr{csr.offsets, csr.indices, csr.numSources, csr.numEdges, symmetric ? 1 : 0,
-        multigraph ? 1 : 0};
-}
-
-creekdb_plugin_stream pluginStream() {
-    return static_cast<creekdb_plugin_stream>(stream().get());
-}
 
 constexpr int64_t kMaxInt64 = std::numeric_limits<int64_t>::max();
 
@@ -601,27 +588,15 @@ std::unique_ptr<cudf::table> pageRank(const AlgoGraph& g, const PageRankOptions&
 
 std::unique_ptr<cudf::table> weaklyConnectedComponents(const AlgoGraph& g) {
     auto p = prepare(g, Direction::FORWARD);
-    auto sym = buildSymmetricSimple(p.forward, p.backward);
     auto labels = deviceVector<int64_t>(p.numVertices);
-    if (p.numVertices > 0) {
-        const auto& api = plugins::cugraph("CALL weakly_connected_components");
-        auto csr = pluginCsr(sym.view(), true, false);
-        plugins::Error error;
-        plugins::check(api.wcc(pluginStream(), &csr, labels.data(), error.get()), error, "weakly_connected_components");
-    }
+    own::weaklyConnectedComponents(p.forward, labels.data());
     return componentTable(g, p, labels.data(), "group_id");
 }
 
 std::unique_ptr<cudf::table> stronglyConnectedComponents(const AlgoGraph& g) {
     auto p = prepare(g, Direction::FORWARD);
     rmm::device_uvector<int64_t> labels = deviceVector<int64_t>(p.numVertices);
-    if (p.numVertices > 0) {
-        const auto& api = plugins::cugraph("CALL strongly_connected_components");
-        auto simple = buildSimple(p.forward, false);
-        auto csr = pluginCsr(simple.view(), false, false);
-        plugins::Error error;
-        plugins::check(api.scc(pluginStream(), &csr, labels.data(), error.get()), error, "strongly_connected_components");
-    }
+    own::stronglyConnectedComponents(p.forward, p.backward, labels.data());
     return componentTable(g, p, labels.data(), "group_id");
 }
 
@@ -703,49 +678,10 @@ std::unique_ptr<cudf::table> community(const AlgoGraph& g, const LouvainOptions&
         clustering = std::move(result.community);
         q = result.modularity;
     } else {
-        // cuGraph's Louvain / Leiden read out of bounds on non-renumbered graphs with isolated
-        // vertices (libcugraph 26.10, found with compute-sanitizer), so Leiden runs on the vertices
-        // that have edges, renumbered 0..k-1; the others get singleton labels n + v.
-        CsrView wv = w.csr.view();
-        auto active = deviceVector<int64_t>(n);
-        thrust::transform(policy(), thrust::make_counting_iterator<int64_t>(0),
-            thrust::make_counting_iterator<int64_t>(n), active.begin(),
-            [=] __device__(int64_t v) -> int64_t { return wv.degree(v) > 0 ? 1 : 0; });
-        auto newId = deviceVector<int64_t>(n + 1);
-        int64_t k = exclusiveScanWithTotal(active.data(), newId.data(), n);
-        thrust::sequence(policy(), clustering.begin(), clustering.end(), n);
-        if (k > 0) {
-            int64_t m = wv.numEdges;
-            auto rows = csrSources(wv);
-            auto s2 = deviceVector<int64_t>(m);
-            auto d2 = deviceVector<int64_t>(m);
-            const int64_t* ni = newId.data();
-            const int64_t* rp = rows.data();
-            int64_t* so = s2.data();
-            int64_t* dout = d2.data();
-            thrust::for_each(policy(), thrust::make_counting_iterator<int64_t>(0),
-                thrust::make_counting_iterator<int64_t>(m), [=] __device__(int64_t i) {
-                    so[i] = ni[rp[i]];
-                    dout[i] = ni[wv.indices[i]];
-                });
-            auto sub = buildCsr(EdgeListView{s2.data(), d2.data(), nullptr, m}, k, k);
-            auto subWeights = deviceVector<double>(m);
-            thrust::gather(policy(), sub.edgeIds().begin(), sub.edgeIds().end(), w.weights.begin(),
-                subWeights.begin());
-            auto subClustering = deviceVector<int64_t>(k);
-            const auto& api = plugins::cugraph("CALL leiden");
-            auto csr = pluginCsr(sub.view(), true, false);
-            plugins::Error error;
-            plugins::check(api.leiden(pluginStream(), &csr, subWeights.data(), subClustering.data(), o.maxLevels,
-                               o.resolution, 1.0, seed, &q, error.get()),
-                error, "leiden");
-            const int64_t* ac = active.data();
-            const int64_t* sc = subClustering.data();
-            int64_t* cl = clustering.data();
-            thrust::for_each(policy(), thrust::make_counting_iterator<int64_t>(0),
-                thrust::make_counting_iterator<int64_t>(n), [=] __device__(int64_t v) {
-                    if (ac[v]) cl[v] = sc[ni[v]];
-                });
+        // Our Leiden (own_leiden.cu); vertices without edges stay alone.
+        if (n > 0) {
+            q = own::leiden(w.csr.view(), w.weights.data(), clustering.data(), o.maxLevels, o.threshold, o.resolution, 1.0,
+                seed, g.deterministic);
         }
     }
     if (modularity) {
@@ -926,14 +862,7 @@ std::unique_ptr<cudf::table> bfs(const AlgoGraph& g, int64_t source, int64_t dep
     }
     auto distances = deviceVector<int64_t>(n);
     auto predecessors = deviceVector<int64_t>(n);
-    auto sources = deviceVector<int64_t>(1);
-    writeValue(sources.data(), src);
-    const auto& api = plugins::cugraph("CALL bfs");
-    auto csr = pluginCsr(p.forward, false, true);
-    plugins::Error error;
-    plugins::check(api.bfs(pluginStream(), &csr, distances.data(), predecessors.data(), sources.data(), 1, depthLimit,
-                       error.get()),
-        error, "bfs");
+    own::bfs(p.forward, src, depthLimit, distances.data(), predecessors.data());
     auto dvalid = deviceVector<uint8_t>(n);
     auto pvalid = deviceVector<uint8_t>(n);
     const int64_t* dp = distances.data();
@@ -966,11 +895,7 @@ std::unique_ptr<cudf::table> sssp(const AlgoGraph& g, int64_t source) {
     }
     auto distances = deviceVector<double>(n);
     auto predecessors = deviceVector<int64_t>(n);
-    const auto& api = plugins::cugraph("CALL sssp");
-    auto csr = pluginCsr(p.forward, false, true);
-    plugins::Error error;
-    plugins::check(api.sssp(pluginStream(), &csr, w.data(), distances.data(), predecessors.data(), src, error.get()),
-        error, "sssp");
+    own::sssp(p.forward, w.data(), src, distances.data(), predecessors.data());
     auto dvalid = deviceVector<uint8_t>(n);
     auto pvalid = deviceVector<uint8_t>(n);
     const double* dp = distances.data();
@@ -994,14 +919,7 @@ std::unique_ptr<cudf::table> betweennessCentrality(const AlgoGraph& g, bool norm
     auto p = prepare(g, g.direction);
     auto simple = buildSimple(p.forward, false);
     rmm::device_uvector<double> result = deviceVector<double>(p.numVertices);
-    if (p.numVertices > 0) { // an empty graph needs no plug-in
-        const auto& api = plugins::cugraph("CALL betweenness_centrality");
-        auto csr = pluginCsr(simple.view(), false, false);
-        plugins::Error error;
-        plugins::check(api.betweenness(pluginStream(), &csr, normalized ? 1 : 0, includeEndpoints ? 1 : 0,
-                           result.data(), error.get()),
-            error, "betweenness_centrality");
-    }
+    own::betweenness(simple.view(), false, normalized, includeEndpoints, result.data(), g.deterministic);
     std::vector<std::unique_ptr<cudf::column>> cols;
     cols.push_back(makeColumn(std::move(result), cudf::type_id::FLOAT64));
     return vertexTable(g, p, std::move(cols));
@@ -1011,12 +929,7 @@ std::unique_ptr<cudf::table> triangleCount(const AlgoGraph& g) {
     auto p = prepare(g, Direction::FORWARD);
     auto sym = buildSymmetricSimple(p.forward, p.backward);
     auto counts = deviceVector<int64_t>(p.numVertices);
-    if (p.numVertices > 0) {
-        const auto& api = plugins::cugraph("CALL triangle_count");
-        auto csr = pluginCsr(sym.view(), true, false);
-        plugins::Error error;
-        plugins::check(api.triangle_count(pluginStream(), &csr, counts.data(), error.get()), error, "triangle_count");
-    }
+    own::triangleCount(sym.view(), counts.data());
     std::vector<std::unique_ptr<cudf::column>> cols;
     cols.push_back(makeColumn(std::move(counts), cudf::type_id::INT64));
     return vertexTable(g, p, std::move(cols));
@@ -1029,18 +942,7 @@ std::unique_ptr<cudf::table> similarityCompact(const AlgoGraph& g, const Prepare
     Similarity kind) {
     int64_t n = first.size();
     rmm::device_uvector<double> values = deviceVector<double>(n);
-    if (n > 0) {
-        const auto& api = plugins::cugraph("CALL similarity");
-        auto csr = pluginCsr(sym.view(), true, false);
-        const int k = kind == Similarity::JACCARD ? CREEKDB_JACCARD
-                      : kind == Similarity::OVERLAP ? CREEKDB_OVERLAP
-                      : kind == Similarity::SORENSEN ? CREEKDB_SORENSEN
-                                                     : CREEKDB_COSINE;
-        plugins::Error error;
-        plugins::check(api.similarity(pluginStream(), &csr, k, first.data(), second.data(), n, values.data(),
-                           error.get()),
-            error, "similarity");
-    }
+    own::similarity(sym.view(), kind, first.data(), second.data(), n, values.data());
     toOriginal(p, first.data(), n);
     toOriginal(p, second.data(), n);
     std::vector<std::unique_ptr<cudf::column>> cols;
@@ -1132,12 +1034,7 @@ std::unique_ptr<cudf::table> hits(const AlgoGraph& g, double epsilon, int64_t ma
     auto authorities = deviceVector<double>(n);
     if (n > 0) {
         auto simple = buildSimple(p.backward, true);
-        const auto& api = plugins::cugraph("CALL hits");
-        auto csc = pluginCsr(simple.view(), false, false);
-        plugins::Error error;
-        plugins::check(api.hits(pluginStream(), &csc, hubs.data(), authorities.data(), epsilon, maxIterations,
-                           error.get()),
-            error, "hits");
+        own::hits(simple.view(), hubs.data(), authorities.data(), epsilon, maxIterations);
     }
     std::vector<std::unique_ptr<cudf::column>> cols;
     cols.push_back(makeColumn(std::move(hubs), cudf::type_id::FLOAT64));
@@ -1151,11 +1048,7 @@ std::unique_ptr<cudf::table> katzCentrality(const AlgoGraph& g, double alpha, do
     int64_t n = p.numVertices;
     auto result = deviceVector<double>(n);
     if (n > 0) {
-        const auto& api = plugins::cugraph("CALL katz_centrality");
-        auto csc = pluginCsr(p.backward, false, true);
-        plugins::Error error;
-        plugins::check(api.katz(pluginStream(), &csc, result.data(), alpha, beta, epsilon, maxIterations, error.get()),
-            error, "katz_centrality");
+        own::katz(p.backward, result.data(), alpha, beta, epsilon, maxIterations);
     }
     std::vector<std::unique_ptr<cudf::column>> cols;
     cols.push_back(makeColumn(std::move(result), cudf::type_id::FLOAT64));
@@ -1168,11 +1061,7 @@ std::unique_ptr<cudf::table> eigenvectorCentrality(const AlgoGraph& g, double ep
     int64_t n = p.numVertices;
     rmm::device_uvector<double> result = deviceVector<double>(n);
     if (n > 0) {
-        const auto& api = plugins::cugraph("CALL eigenvector_centrality");
-        auto csc = pluginCsr(p.backward, false, true);
-        plugins::Error error;
-        plugins::check(api.eigenvector(pluginStream(), &csc, result.data(), epsilon, maxIterations, error.get()),
-            error, "eigenvector_centrality");
+        own::eigenvector(p.backward, result.data(), epsilon, maxIterations);
     }
     std::vector<std::unique_ptr<cudf::column>> cols;
     cols.push_back(makeColumn(std::move(result), cudf::type_id::FLOAT64));

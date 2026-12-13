@@ -1208,3 +1208,56 @@ TEST_F(TemporalE2EValidTimeTest, SequencedRandomVsPointwise) {
         ASSERT_EQ(got.size(), want.size());
     }
 }
+
+// CT-1 / V20: a row whose valid-time start is NULL is never valid, whether the pattern variable
+// ranges over that table alone or also over tables without VALID TIME (whose rows hold always).
+TEST_F(TemporalE2EValidTimeTest, NullStartNeverValidInMixedPatterns) {
+    run("CREATE NODE TABLE Person(name STRING, vf INT64, vt INT64, PRIMARY KEY(name), VALID TIME (vf, vt))");
+    run("CREATE NODE TABLE City(name STRING, PRIMARY KEY(name))");
+    run("CREATE REL TABLE Knows(FROM Person TO Person, vf INT64, vt INT64, VALID TIME (vf, vt))");
+    run("CREATE REL TABLE Likes(FROM Person TO Person)");
+    run("CREATE (:Person {name: 'Ann', vf: 0}), (:Person {name: 'Ghost'}), (:Person {name: 'Bo', vf: 0, vt: 9})");
+    run("CREATE (:City {name: 'Oslo'})");
+    run("MATCH (a:Person {name: 'Ann'}), (b:Person {name: 'Bo'}) CREATE (a)-[:Knows {vf: 1}]->(b), "
+        "(a)-[:Knows]->(b), (a)-[:Likes]->(b)");
+    // One table: Ghost is never valid.
+    EXPECT_EQ(rows("MATCH (p:Person) AT VALID TIME 5 RETURN p.name ORDER BY p.name"), (Rows{"Ann", "Bo"}));
+    // Mixed: City holds always, Ghost still never.
+    EXPECT_EQ(rows("MATCH (p) AT VALID TIME 5 RETURN p.name ORDER BY p.name"), (Rows{"Ann", "Bo", "Oslo"}));
+    EXPECT_EQ(rows("MATCH (p) DURING VALID TIME PERIOD(4, 6) RETURN p.name ORDER BY p.name"),
+        (Rows{"Ann", "Bo", "Oslo"}));
+    EXPECT_EQ(rows("MATCH (p) THROUGHOUT VALID TIME PERIOD(4, 6) RETURN p.name ORDER BY p.name"),
+        (Rows{"Ann", "Bo", "Oslo"}));
+    // Rels: the Knows with a NULL start never; Likes always.
+    EXPECT_EQ(rows("MATCH ()-[k:Knows]->() AT VALID TIME 5 RETURN count(*)"), Rows{"1"});
+    EXPECT_EQ(rows("MATCH ()-[r]->() AT VALID TIME 5 RETURN label(r) ORDER BY label(r)"),
+        (Rows{"Knows", "Likes"}));
+    // Variable length: the mask of every hop.
+    EXPECT_EQ(rows("MATCH (a {name: 'Ann'})-[r*1..1]->(b) AT VALID TIME 5 RETURN count(*)"), Rows{"2"});
+    // The session default.
+    run("CALL valid_time = 5");
+    EXPECT_EQ(rows("MATCH (p) RETURN p.name ORDER BY p.name"), (Rows{"Ann", "Bo", "Oslo"}));
+    EXPECT_EQ(rows("MATCH ()-[r]->() RETURN count(*)"), Rows{"2"});
+    run("CALL valid_time = ''");
+}
+
+// CT-2: UNWIND of a parameter prepared without a type: the elements take the type of the value
+// given at execution (a list of strings here), not INT64, so timestamp(x) prepares and runs.
+TEST_F(TemporalE2EValidTimeTest, UnwindParameterOfStringsPrepares) {
+    auto statement = conn->prepare("UNWIND $list AS x RETURN timestamp(x) ORDER BY x");
+    ASSERT_TRUE(statement->isSuccess()) << statement->getErrorMessage();
+    const LogicalType strings = LogicalType::list(TypeID::STRING);
+    auto list = Value::nested(strings, {Value("2024-05-02 00:00:00"), Value("2024-01-01 12:00:00")});
+    auto r = conn->execute(statement.get(), {{"list", list}});
+    ASSERT_TRUE(r->isSuccess()) << r->getErrorMessage();
+    ASSERT_EQ(r->getNumRows(), 2u);
+    EXPECT_EQ(r->getValue(0, 0).toString(), "2024-01-01 12:00:00");
+    EXPECT_EQ(r->getValue(1, 0).toString(), "2024-05-02 00:00:00");
+    // Integers through the same statement still work as before.
+    auto ints = conn->prepare("UNWIND $list AS x RETURN x + 1 ORDER BY x");
+    ASSERT_TRUE(ints->isSuccess()) << ints->getErrorMessage();
+    auto ri = conn->execute(ints.get(), {{"list", Value::nested(LogicalType::list(TypeID::INT64), {Value(int64_t{2}), Value(int64_t{1})})}});
+    ASSERT_TRUE(ri->isSuccess()) << ri->getErrorMessage();
+    ASSERT_EQ(ri->getNumRows(), 2u);
+    EXPECT_EQ(ri->getValue(0, 0).toString(), "2");
+}

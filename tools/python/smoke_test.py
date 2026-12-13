@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert sorted(conn.execute_batch(stmt, [{"id": 1}, {"id": 2}]).get_all()) == [[0, 21], [1, 22]]
     # The JIT, which needs NVRTC.
     assert conn.execute("MATCH (p:P) RETURN sum(p.age * 2 + 1)").get_all() == [[2 * sum(range(20, 26)) + 6]]
-    # An engine algorithm through libcugraph.
+    # An engine algorithm (our own kernel: it needs no libcugraph).
     conn.execute("CALL PROJECT_GRAPH('G', ['P'], ['K'])")
     groups = conn.execute("CALL wcc('G') RETURN node.id AS id, group_id ORDER BY id").get_all()
     assert groups[0][1] == groups[2][1] and groups[3][1] == groups[4][1] and groups[0][1] != groups[3][1]
@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as directory:
         pass
 
     loaded = creekdb.check_single_libraries()
-    assert "libcudf" in loaded and "libcugraph" in loaded
+    assert "libcudf" in loaded
     for name, where in loaded.items():
         print(f"  {name}: {where}")
         if name in ("libcudf", "librmm", "libcugraph", "libkvikio"):

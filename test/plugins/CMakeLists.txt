@@ -8,15 +8,16 @@ gtest_discover_tests(plugin_absent_test DISCOVERY_TIMEOUT 60
     PROPERTIES ENVIRONMENT "CREEKDB_ISSUE_LEDGER=${CREEKDB_ISSUE_LEDGER_PATH}")
 
 # light: each plug-in through the loader in a process that links only libcreekdb (not libcugraph, libcuvs,
-# libduckdb, libpq, libsqlite3), and plug-ins of another release refused. Each test is its own process.
+# libduckdb, libpq, libsqlite3), and plug-ins of another release refused (a cuVS and a connector one). Each
+# test is its own process.
 set(CREEKDB_OTHER_RELEASE_DIR ${CMAKE_CURRENT_BINARY_DIR}/other_release)
-foreach(kind cugraph duckdb)
+foreach(kind cuvs duckdb)
     add_library(creekdb_other_${kind} SHARED other_release_plugin.cpp)
     target_include_directories(creekdb_other_${kind} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     set_target_properties(creekdb_other_${kind} PROPERTIES OUTPUT_NAME creekdb_${kind}
         LIBRARY_OUTPUT_DIRECTORY ${CREEKDB_OTHER_RELEASE_DIR})
 endforeach()
-target_compile_definitions(creekdb_other_cugraph PRIVATE CREEKDB_OTHER_CUGRAPH)
+target_compile_definitions(creekdb_other_cuvs PRIVATE CREEKDB_OTHER_CUVS)
 creekdb_test(plugin_loader_test plugin_loader_test.cpp)
 target_compile_definitions(plugin_loader_test PRIVATE CREEKDB_MISMATCH_PLUGIN_DIR="${CREEKDB_OTHER_RELEASE_DIR}")
-add_dependencies(plugin_loader_test creekdb_other_cugraph creekdb_other_duckdb creekdb_cugraph creekdb_cuvs)
+add_dependencies(plugin_loader_test creekdb_other_cuvs creekdb_other_duckdb creekdb_cugraph creekdb_cuvs)
