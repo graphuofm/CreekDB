@@ -5,7 +5,8 @@
 # plug-ins (creekdb[connectors]). RAPIDS' libraries stay out: the wheel depends on RAPIDS'
 # own wheels, so that a process with cudf-cu12 has one libcudf. What is not RAPIDS (libcurl, DuckDB, libpq,
 # NVRTC, ...) auditwheel copies in under private names. The CUDA driver is the system's.
-# Nothing is uploaded.    JOBS=10 tools/python/build_wheel.sh
+# Nothing is uploaded.    JOBS=8 tools/python/build_wheel.sh
+# Build directory: build/wheel (SKBUILD_BUILD_DIR overrides it).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ENV=${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/creekdb-py
@@ -22,6 +23,8 @@ export SKBUILD_CMAKE_ARGS="-GNinja;-DCMAKE_PREFIX_PATH=$ENV;-DCMAKE_C_COMPILER=$
 -DCMAKE_CUDA_COMPILER=$ENV/bin/nvcc;-DCMAKE_CUDA_HOST_COMPILER=$CXX_;-DCMAKE_C_COMPILER_LAUNCHER=ccache;\
 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache;-DCMAKE_CUDA_COMPILER_LAUNCHER=ccache;-DPython_EXECUTABLE=$ENV/bin/python;\
 -DCMAKE_SHARED_LINKER_FLAGS=-L$ENV/lib;-DCMAKE_EXE_LINKER_FLAGS=-L$ENV/lib"
+# CUDA_ARCH, if set, overrides the default architectures (the release list); scripts/make_release.sh passes it.
+[ -z "${CUDA_ARCH:-}" ] || SKBUILD_CMAKE_ARGS="$SKBUILD_CMAKE_ARGS;-DCMAKE_CUDA_ARCHITECTURES=$CUDA_ARCH"
 cd "$ROOT"
 RAW=$ROOT/build/wheel-raw
 rm -rf "$RAW"

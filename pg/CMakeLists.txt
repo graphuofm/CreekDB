@@ -1,7 +1,7 @@
 # creek: the PostgreSQL extension (opt-in: -DCREEKDB_BUILD_PG=ON). Builds creek.so against the
 # server headers of CREEKDB_PG_CONFIG and lays out a tree PostgreSQL can load from without installing
 # into the server: build/<...>/pg/lib/creek.so and build/<...>/pg/share/extension/creek.*
-# (dynamic_library_path and extension_control_path point there; see handoff/creek.md).
+# (dynamic_library_path and extension_control_path point there).
 #
 # creek.so links no part of the engine: the worker dlopens libcreekdb (default: the one built here,
 # overridable with the creek.engine_library setting).
@@ -26,7 +26,15 @@ target_include_directories(creek PRIVATE "${PROJECT_SOURCE_DIR}/include")
 # pg_config.h of the conda server says HAVE_XLOCALE_H; newer glibc has no such header.
 target_include_directories(creek SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
 target_compile_options(creek PRIVATE -fno-strict-aliasing -fwrapv -Wall -Wno-unused-parameter)
-target_compile_definitions(creek PRIVATE "CREEK_DEFAULT_ENGINE=\"$<TARGET_FILE:creekdb>\"")
+# Default of creek.engine_library: the libcreekdb built here. A release build (scripts/make_release.sh)
+# sets the bare name instead, so that no path of the build machine is compiled in; the release
+# tree's creek.so then finds libcreekdb through its RPATH ($ORIGIN/../../lib).
+set(CREEK_DEFAULT_ENGINE "" CACHE STRING "Default of creek.engine_library (empty: the libcreekdb of this build)")
+if(CREEK_DEFAULT_ENGINE)
+    target_compile_definitions(creek PRIVATE "CREEK_DEFAULT_ENGINE=\"${CREEK_DEFAULT_ENGINE}\"")
+else()
+    target_compile_definitions(creek PRIVATE "CREEK_DEFAULT_ENGINE=\"$<TARGET_FILE:creekdb>\"")
+endif()
 # Symbols of the server are resolved when the server loads the module.
 target_link_options(creek PRIVATE -Wl,--allow-shlib-undefined)
 # The engine must be built for the default creek.engine_library to exist; nothing is linked.

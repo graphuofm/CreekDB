@@ -3,25 +3,49 @@
 # small sample graph, opens psql, and stops the server and removes its files when psql exits.
 #
 #   pg/try.sh [build dir]            default: build/release (built with -DCREEKDB_BUILD_PG=ON)
+#   ./try.sh                         in an unpacked release tarball (docs/install.md): that tree
 #
-# Env: PGBIN        directory of initdb, pg_ctl and psql (default: the conda env creekdb-pg)
+# Env: PGBIN        directory of initdb, pg_ctl and psql of PostgreSQL 18 (default: in a release
+#                   tree the PostgreSQL on PATH, in a checkout the conda env creekdb-pg)
 #      CREEK_GPU_MB GPU memory the creek worker may use, in MiB (default 1024)
 #
 # The server listens on a unix socket inside its own temporary directory only: no TCP port, and no
 # other user of the machine can connect.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-BUILD=${1:-$HERE/../build/release}
-PGBIN=${PGBIN:-${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/creekdb-pg/bin}
+CONDA_PG=${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/creekdb-pg/bin
+if [ -f "$HERE/pg/lib/creek.so" ]; then
+    # A release tree: creek.so in pg/lib, libcreekdb and its plug-ins in lib.
+    BUILD=${1:-$HERE}
+    PGBIN=${PGBIN:-$(dirname "$(command -v initdb 2>/dev/null || echo "$CONDA_PG/initdb")")}
+else
+    BUILD=${1:-$HERE/../build/release}
+    PGBIN=${PGBIN:-$CONDA_PG}
+    [ -x "$PGBIN/initdb" ] || PGBIN=$(dirname "$(command -v initdb 2>/dev/null || echo "$CONDA_PG/initdb")")
+fi
 GPU_MB=${CREEK_GPU_MB:-1024}
 
 for f in "$BUILD/pg/lib/creek.so" "$BUILD/pg/share/extension/creek.control"; do
-    [ -f "$f" ] || { echo "try.sh: no $f; build creek first (see README.md, \"Build\")" >&2; exit 1; }
+    [ -f "$f" ] || { echo "try.sh: no $f; build creek first (see README.md, \"Try it\")" >&2; exit 1; }
 done
-for f in initdb pg_ctl psql; do
-    [ -x "$PGBIN/$f" ] || { echo "try.sh: no $PGBIN/$f; set PGBIN to PostgreSQL 18's bin directory" >&2; exit 1; }
+for f in initdb pg_ctl psql postgres; do
+    [ -x "$PGBIN/$f" ] || {
+        echo "try.sh: no $PGBIN/$f; activate the conda env with PostgreSQL 18 or set PGBIN to its bin directory" >&2
+        exit 1
+    }
 done
+case $("$PGBIN/postgres" --version) in
+*" 18."* | *" 18") ;;
+*) echo "try.sh: creek is built for PostgreSQL 18, but $PGBIN/postgres is $("$PGBIN/postgres" --version)" >&2; exit 1 ;;
+esac
 BUILD=$(cd "$BUILD" && pwd)
+# The engine creek.so loads. A release tree's creek.so finds lib/libcreekdb.so by itself (RPATH), as it
+# does in a server configured by hand (docs/install.md); a build directory's is named here.
+ENGINE_SETTING=
+if [ ! -e "$BUILD/lib/libcreekdb.so" ]; then
+    [ -e "$BUILD/libcreekdb.so" ] || { echo "try.sh: no $BUILD/libcreekdb.so" >&2; exit 1; }
+    ENGINE_SETTING="creek.engine_library = '$BUILD/libcreekdb.so'"
+fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/creek_try.XXXXXX")
 STARTED=0
@@ -40,6 +64,7 @@ unix_socket_directories = '$WORK'
 shared_preload_libraries = 'creek'
 dynamic_library_path = '$BUILD/pg/lib:\$libdir'
 extension_control_path = '$BUILD/pg/share:\$system'
+$ENGINE_SETTING
 creek.gpu_memory_mb = $GPU_MB
 CONF
 "$PGBIN/pg_ctl" -D "$WORK/data" -l "$WORK/server.log" -w start >/dev/null ||

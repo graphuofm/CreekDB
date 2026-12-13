@@ -1,0 +1,2 @@
+age,Q8,top10,not expressible: AGE 1.8 has no PageRank
+sql,Q8,top10,not expressible: no built-in PageRank (an iterative PL/pgSQL loop was not written)

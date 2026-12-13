@@ -79,11 +79,18 @@ for s in SYS + ("creek_inline",):
         q7_res[s] = dict(line.rstrip("\n").split("\t", 1) for line in open(f) if "\t" in line)
 if q7_res:
     keys = sorted(set().union(*[set(v) for v in q7_res.values()]), key=int)
-    bad = [k for k in keys if len({q7_res[s].get(k) for s in q7_res}) > 1]
+    # A statement that timed out or failed in one system has no answer there: that is reported, but
+    # only two different answers are a disagreement.
+    def answers(k):
+        return {q7_res[s].get(k) for s in q7_res} - {None, "TIMEOUT", "ERROR"}
+    bad = [k for k in keys if len(answers(k)) > 1]
+    missing = [k for k in keys if k not in bad and any(q7_res[s].get(k) in (None, "TIMEOUT", "ERROR") for s in q7_res)]
     v = f"agree on all {len(keys)} statements" if not bad else f"DISAGREE on {len(bad)} of {len(keys)} statements"
+    if missing:
+        v += f"; {len(missing)} without an answer in some system (timeout or error), the others agree"
     verdict[("Q7", "batch")] = v
     check.append(f"Q7 batch: {v}")
-    for k in bad[:10]:
+    for k in (bad + missing)[:10]:
         start = params["q7_starts"][int(k)]
         check.append(f"  statement {k} (start {start}): " + ", ".join(f"{s}={q7_res[s].get(k)}" for s in q7_res))
 open(os.path.join(out, "crosscheck.txt"), "w").write("\n".join(check) + "\n")

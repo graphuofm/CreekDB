@@ -100,6 +100,7 @@ No package is published yet. These scripts build and test them locally; nothing 
 tools/python/build_wheel.sh     # dist/creekdb-*-cp312-cp312-manylinux_2_34_x86_64.whl: CUDA 12, sm_70 to sm_90 + PTX
 tools/python/smoke_test.sh wheel
 conda/build.sh                  # conda/out/: conda package from conda/recipe
+scripts/make_release.sh <dir>   # the release files: these two wheels, the creek tarball, SHA256SUMS (docs/install.md)
 tools/python/smoke_test.sh conda
 ```
 

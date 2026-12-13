@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use CreekDB in your work, please cite it as below."
+title: "CreekDB: GPU graph queries over PostgreSQL tables"
+abstract: >-
+  CreekDB answers graph queries on an NVIDIA GPU over the tables you already have in PostgreSQL:
+  a PostgreSQL extension (creek) that maps tables to a graph and runs Cypher from SQL, and an
+  embedded GPU graph engine with Cypher, temporal graphs, vector search and graph algorithms.
+type: software
+authors:
+  - given-names: Jiacheng
+    family-names: Ding
+  - given-names: Xiaofei
+    family-names: Zhang
+repository-code: "https://github.com/graphuofm/CreekDB"
+url: "https://github.com/graphuofm/CreekDB"
+license: Apache-2.0
+version: 0.1.0
+keywords:
+  - graph database
+  - GPU
+  - PostgreSQL
+  - Cypher
+  - CUDA
+  - temporal graphs

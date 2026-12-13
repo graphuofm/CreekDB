@@ -1,0 +1,29 @@
+Q1 s164435l: agree (age, creek, sql; 1 rows)
+Q1 s231509h: agree (age, creek, sql; 272 rows)
+Q1 s44252h: agree (age, creek, sql; 390 rows)
+Q1 s796360l: agree (age, creek, sql; 3 rows)
+Q2 s164435l: agree (age, creek, sql; 1 rows)
+Q2 s231509h: agree (age, creek, sql; 1 rows)
+Q2 s44252h: agree (age, creek, sql; 1 rows)
+Q2 s796360l: agree (age, creek, sql; 1 rows)
+Q3 s164435l: agree (age, creek, sql; 1 rows)
+Q3 s231509h: agree (creek, sql; 1 rows); not run: age timeout
+Q3 s44252h: agree (creek, sql; 1 rows); not run: age timeout
+Q3 s796360l: agree (age, creek, sql; 1 rows)
+Q4 s164435l: agree (age, creek, sql; 0 rows)
+Q4 s231509h: agree (age, creek, sql; 10 rows)
+Q4 s44252h: agree (age, creek, sql; 10 rows)
+Q4 s796360l: agree (age, creek, sql; 10 rows)
+Q5 231509h-1l: agree (age, creek; 1 rows); not run: sql timeout
+Q5 231509h-628757l: agree (age, creek; 1 rows); not run: sql timeout
+Q5 796360l-5l: agree (age, creek; 1 rows); not run: sql some_timeouts
+Q5 796360l-628757l: agree (age, creek, sql; 1 rows)
+Q6 s164435l: agree (age, creek, sql; 1 rows)
+Q6 s231509h: agree (age, creek, sql; 1 rows)
+Q6 s44252h: agree (age, creek, sql; 1 rows)
+Q6 s796360l: agree (age, creek, sql; 1 rows)
+Q8 top10: agree (creek; 10 rows)
+Q7 batch: agree on all 1000 statements; 3 without an answer in some system (timeout or error), the others agree
+  statement 21 (start 814150): creek=574162, age=TIMEOUT, sql=574162, creek_inline=574162
+  statement 27 (start 363674): creek=531000, age=TIMEOUT, sql=531000, creek_inline=531000
+  statement 92 (start 639765): creek=484552, age=TIMEOUT, sql=484552, creek_inline=484552

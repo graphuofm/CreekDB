@@ -2,6 +2,8 @@
 
 Graph queries on an NVIDIA GPU, over the tables you already have in PostgreSQL.
 
+CreekDB is developed by **Jiacheng Ding** and **Xiaofei Zhang**.
+
 ```sql
 SELECT * FROM creek.cypher('g',
   $$ MATCH (a:Person)-[:KNOWS*1..2]->(b) WHERE a.id = $id RETURN count(DISTINCT b) AS n $$,
@@ -145,11 +147,24 @@ the same rows.
 | PageRank, top 10 | 3.1 | — | — |
 | 1,000 two-hop queries from 16 sessions (queries per second) | 2,333 | 1,137 | 31 |
 
+With ten times the data (1,000,000 persons, 10,000,000 edges, creek limited to 2 GiB) the gaps
+widen. Copying the tables to the GPU took 0.9 s.
+
+| Query, starting from a well-connected person | creek | plain SQL | AGE |
+|---|---|---|---|
+| everyone within 2 hops | 29 | 640 | 12,558 |
+| everyone within 3 hops | 302 | 6,543 | over 60 s |
+| friends of friends aged 30 to 39, top 10 | 4.7 | 1,736 | 10,366 |
+| shortest path to a person 7 hops away | 2.7 | over 60 s | 1,399 |
+| PageRank, top 10 | 30 | — | — |
+| 1,000 two-hop queries from 16 sessions (queries per second) | 504 | 133 | 7.7 |
+
 Where there is almost nothing to compute, plain SQL wins: the direct friends of a person who has
 one or two take plain SQL under 0.1 ms and creek 0.3 ms, because the trip to the GPU worker costs
 more than it saves. The
 queries, every result and the method are in [`benchmark/pg/`](benchmark/pg/README.md) and
-[`benchmark/pg/results/1m_20261207/summary.md`](benchmark/pg/results/1m_20261207/summary.md).
+the result directories [`1m_20261207`](benchmark/pg/results/1m_20261207/summary.md) and
+[`10m_20261208`](benchmark/pg/results/10m_20261208/summary.md).
 
 ## Known limits of 0.1.0
 
@@ -207,6 +222,22 @@ query that show the problem, and what you expected instead. Questions and ideas 
 | [`docs/platforms.md`](docs/platforms.md) | supported GPUs, drivers and systems |
 | [`SECURITY.md`](SECURITY.md) | the threat model |
 | [`CHANGELOG.md`](CHANGELOG.md) | changes by version |
+
+## Authors and citation
+
+CreekDB is developed by Jiacheng Ding and Xiaofei Zhang. If you use it in your work, please cite it
+(GitHub's "Cite this repository" button gives the same entry from [`CITATION.cff`](CITATION.cff)):
+
+```bibtex
+@software{creekdb,
+  author  = {Ding, Jiacheng and Zhang, Xiaofei},
+  title   = {{CreekDB}: GPU graph queries over PostgreSQL tables},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/graphuofm/CreekDB},
+  license = {Apache-2.0}
+}
+```
 
 ## License
 

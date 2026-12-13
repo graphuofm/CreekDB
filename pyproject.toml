@@ -9,6 +9,7 @@ name = "creekdb"
 dynamic = ["version"]
 description = "GPU graph database: Cypher on RAPIDS, with zero-copy interop with cuDF, cuGraph and PyTorch"
 readme = "tools/python/README.md"
+authors = [{ name = "Jiacheng Ding" }, { name = "Xiaofei Zhang" }]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"

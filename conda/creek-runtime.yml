@@ -1,0 +1,21 @@
+# Run time of the prebuilt creek release (docs/install.md): the libraries libcreekdb loads and
+# PostgreSQL 18. No compilers. scripts/make_release.sh puts this file into the release tarball as
+# environment.yml:
+#   conda env create -f environment.yml        (or: mamba env create -f ...)
+# Same RAPIDS and CUDA versions as the build (conda/environment.yml). The NVIDIA driver (CUDA 12,
+# version 525 or newer) is not a conda package; it comes with the machine.
+name: creek
+channels:
+  - rapidsai
+  - conda-forge
+dependencies:
+  - libcudf=26.10
+  - librmm=26.10
+  - libkvikio=26.10
+  - rapids-logger=0.3
+  # cuGraph: CALL wcc / scc (the libcreekdb_cugraph plug-in). PageRank, Louvain and k-core need it not.
+  - libcugraph=26.10
+  - cuda-version=12.6
+  - cuda-cudart=12.6
+  - cuda-nvrtc=12.6
+  - postgresql=18
