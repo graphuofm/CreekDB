@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -9,6 +10,10 @@
 
 #include "creekdb/exception.h"
 #include "graph/fts.h"
+#include "graph/stopwords_file.h"
+
+#include <cudf/io/csv.hpp>
+#include <unistd.h>
 #include "test_util.h"
 
 using namespace creekdb;
@@ -310,5 +315,91 @@ TEST_F(FtsTest, BatchEqualsSingleQueries) {
                 }
             }
         }
+    }
+}
+
+// CREATE_FTS_INDEX(..., stopwords := 'file') read the file with libcudf's read_csv (header -1, one
+// STRING column); readStopwordsFile keeps that parsing. Expectations come from the old reader, and
+// while libcudf is linked each file is also read the old way (nulls, which matched no token, left out).
+TEST_F(FtsTest, StopwordsFileParsesLikeReadCsv) {
+    using W = std::vector<std::string>;
+    const std::vector<std::pair<std::string, W>> cases{
+        {"the\nand\n\n  spaced  \nnull\nNA\nnan\nNULL\nN/A\n#N/A\n\"quoted\"\n\"a,b\"\nx,y\n\"say \"\"hi\"\"\"\n\t\n"
+         "tab\there\nwin\r\nTrue\n1.5\n# comment\n\xc3\xa9t\xc3\xa9\nlast",
+            W{"the", "and", "  spaced  ", "quoted", "a,b", "x", "say \"hi\"", "\t", "tab\there", "win", "True", "1.5",
+                "# comment", "\xc3\xa9t\xc3\xa9", "last"}},
+        {"w\n#N/A N/A\n#NA\n-1.#IND\n-1.#QNAN\n-NaN\n-nan\n1.#IND\n1.#QNAN\n<NA>\nn/a\nNaN\nNan\nNone\n\"NA\"\n\"\"\n"
+         "   \n \"q\" \n\"multi\nline\"\nab\"c\n\"open\n",
+            W{"w", "Nan", "None", "NA", "   ", " \"q\" ", "multi\nline", "ab\"c", "\"open\n"}},
+        {"a,b\nc\nd,e,f\n", W{"a", "c", "d"}},
+        {"a\rb\rc", W{"a\rb\rc"}},
+        {"a\r\n\r\nb\r\n", W{"a", "b"}},
+        {"\xef\xbb\xbf" "bom\nx\n", W{"bom", "x"}},
+        {"\"a\"b\n\"x\" ,y\n", W{"\"a\"b", "\"x\" "}},
+        {"ab\"c,d\"\ne\n", W{"ab\"c", "e"}},
+        {"\"a\"b\"c,d\"\ne\n", W{"a\"b\"c,d", "e"}},
+        {"x\"y\nz\"\nw\n", W{"x\"y", "z\"", "w"}},
+        {"\"a\"\"\nk\n", W{"\"a\"\"\nk\n"}},
+        {"\"a\"\r\n\"b\"\r\n", W{"a", "b"}},
+        {"\"\"\"\"\n", W{"\""}},
+        {"a\r,b\n", W{"a\r"}},
+        {"a,\"b\nc\"\nd\n", W{"a", "d"}},
+        {"w\n\"x\ny,z\"\nq\n", W{"w", "x\ny,z", "q"}},
+        {" NA\nNA \n\"NA\"x\n", W{" NA", "NA ", "\"NA\"x"}},
+        {"w\nNA,x\n", W{"w"}},
+        {"a\n\r\nb\n", W{"a", "b"}},
+        {"a\n \n", W{"a", " "}},
+        {"w\n\"\",x\n", W{"w"}},
+        {"a\n#c\n", W{"a", "#c"}},
+        // A '\r' is dropped only before '\n'.
+        {"a\r", W{"a\r"}},
+        {"a\nb\r", W{"a", "b\r"}},
+        {"\"a\"\r", W{"\"a\"\r"}},
+        {"a\r\r\n", W{"a\r"}},
+        {"x\n\r", W{"x"}},
+    };
+    TempDir temp("stopwords");
+    const auto& dir = temp.path();
+    int n = 0;
+    for (const auto& [text, want] : cases) {
+        auto path = (dir / ("s" + std::to_string(n++) + ".txt")).string();
+        std::ofstream(path, std::ios::binary) << text;
+        EXPECT_EQ(parseStopwords(text), want) << path;
+        EXPECT_EQ(readStopwordsFile(path), want) << path;
+        auto ro = cudf::io::csv_reader_options::builder(cudf::io::source_info{path})
+                      .header(-1)
+                      .dtypes(std::vector<cudf::data_type>{cudf::data_type{cudf::type_id::STRING}})
+                      .build();
+        auto read = cudf::io::read_csv(ro, gpu::stream(), gpu::memoryResource());
+        auto col = read.tbl->get_column(0).view();
+        auto all = stringsToHost(col);
+        auto valid = col.nullable() ? toHost(col.null_mask(), cudf::bitmask_allocation_size_bytes(col.size()) / 4)
+                                    : std::vector<uint32_t>((col.size() + 31) / 32, ~0u);
+        W old;
+        for (int i = 0; i < col.size(); i++) {
+            if ((valid[i / 32] >> (i % 32)) & 1) {
+                old.push_back(all[i]);
+            }
+        }
+        EXPECT_EQ(old, want) << path;
+    }
+    // Changed on purpose: an empty file (or only blank lines) gave read_csv no column, and the old
+    // code indexed it anyway; now it is an empty list.
+    EXPECT_EQ(parseStopwords(""), W{});
+    EXPECT_EQ(parseStopwords("\n\r\n\n"), W{});
+    EXPECT_EQ(parseStopwords("\r"), W{});
+    try {
+        readStopwordsFile((dir / "missing.txt").string());
+        ADD_FAILURE() << "no error for a missing file";
+    } catch (const RuntimeException& e) {
+        EXPECT_NE(std::string(e.what()).find("missing.txt"), std::string::npos) << e.what();
+    }
+    // A directory: the same error, not a stream exception or an empty list.
+    try {
+        readStopwordsFile(dir.string());
+        ADD_FAILURE() << "no error for a directory";
+    } catch (const RuntimeException& e) {
+        EXPECT_NE(std::string(e.what()).find("Cannot open stopwords file " + dir.string()), std::string::npos)
+            << e.what();
     }
 }

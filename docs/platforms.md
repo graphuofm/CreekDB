@@ -7,7 +7,7 @@ CreekDB is a database engine for the GPU. Rows are processed on an NVIDIA GPU th
 | GPU | NVIDIA, architecture sm_70 (Volta) or newer: V100, T4 (free Colab), A10, A100, L4, H100 and newer |
 | Driver | an NVIDIA driver that supports CUDA 12 |
 | Operating system | Linux, x86-64 |
-| Build | C++20, CUDA 12, libcudf, libcugraph, RMM; see [getting-started.md](getting-started.md) |
+| Build | C++20, CUDA 12, libcudf, RMM; see [getting-started.md](getting-started.md) |
 
 ## A machine without a usable GPU
 

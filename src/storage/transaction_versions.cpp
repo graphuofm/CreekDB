@@ -25,14 +25,13 @@
 #include <cudf/search.hpp>
 #include <cudf/sorting.hpp>
 #include <cudf/stream_compaction.hpp>
-#include <cudf/strings/contains.hpp>
-#include <cudf/strings/regex/regex_program.hpp>
 #include <cudf/strings/strings_column_view.hpp>
 #include <cudf/unary.hpp>
 
 #include "common/gpu.h"
 #include "storage/column_util.h"
 #include "storage/file_reader.h"
+#include "storage/string_match.h"
 #include "storage/storage_manager.h"
 #include "storage/table_data.h"
 #include "storage/table_ops.h"
@@ -547,14 +546,13 @@ CopyResult Transaction::importChangelog(table_id_t table, const cudf::table_view
     if (input.column(0).null_count() > 0 || input.column(1).null_count() > 0) {
         throw CopyException("A changelog needs an operation and a time on every row.");
     }
-    auto valid = cudf::strings::regex_program::create("^\\s*[IiUuDd]");
-    auto isOp = cudf::strings::contains_re(cudf::strings_column_view(input.column(0)), *valid, gpu::stream(), mr());
+    // ^\s*[IiUuDd] and ^\s*[Dd]: the operation's first letter after white space.
+    auto isOp = firstAfterSpaceIn(input.column(0), "IiUuDd");
     auto anyBad = cudf::reduce(isOp->view(), *cudf::make_all_aggregation<cudf::reduce_aggregation>(), BOOL8, gpu::stream(), mr());
     if (!static_cast<cudf::numeric_scalar<bool>&>(*anyBad).value(gpu::stream())) {
         throw CopyException("A changelog operation must be INSERT, UPDATE or DELETE.");
     }
-    auto del = cudf::strings::regex_program::create("^\\s*[Dd]");
-    auto isDeleteRaw = cudf::strings::contains_re(cudf::strings_column_view(input.column(0)), *del, gpu::stream(), mr());
+    auto isDeleteRaw = firstAfterSpaceIn(input.column(0), "Dd");
     auto now = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     auto future = compareTime(input.column(1), now, cudf::binary_operator::GREATER);

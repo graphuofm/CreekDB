@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lays out the files of the deb and rpm:  stage.sh <build dir> <stage root>
 #   /opt/creekdb/bin/creekdb, /opt/creekdb/lib/libcreekdb.so, /opt/creekdb/include/creekdb/*.h, /usr/bin/creekdb
-# libcudf, libcugraph and the CUDA libraries are not in any distribution, so the whole runtime closure
+# libcudf and the CUDA libraries are not in any distribution, so the whole runtime closure
 # is bundled in /opt/creekdb/lib and every file finds the others through $ORIGIN. Only glibc and
 # libcuda.so.1, which comes with the NVIDIA driver and must match it, stay outside.
 set -euo pipefail
@@ -29,11 +29,16 @@ cp "$BUILD/libcreekdb.so" "$PREFIX/lib/libcreekdb.so"
 cp -r "$ROOT/include/creekdb" "$PREFIX/include/creekdb"
 ln -s ../../opt/creekdb/bin/creekdb "$STAGE/usr/bin/creekdb"
 
-# The plug-ins (src/plugins/loader.h: cuGraph, cuVS, the connectors) next to libcreekdb, where it looks.
-cp "$BUILD"/libcreekdb_*.so "$PREFIX/lib/"
+# The plug-ins (src/plugins/loader.h: cuVS, the connectors) next to libcreekdb, where it looks. Not the cuGraph
+# one (a build with CREEKDB_BUILD_CUGRAPH has it): only the comparison tests use it.
+PLUGINS=()
+for f in "$BUILD"/libcreekdb_*.so; do
+    [ "$(basename "$f")" = libcreekdb_cugraph.so ] || PLUGINS+=("$f")
+done
+cp "${PLUGINS[@]}" "$PREFIX/lib/"
 # The closure, by SONAME, as the loader resolves it here: of the shell and of the plug-ins.
 SYSTEM='^(linux-vdso\.so\.1|ld-linux-x86-64\.so\.2|libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libresolv\.so\.2|libutil\.so\.1|libcuda\.so\.1)$'
-closure=$(ldd "$SHELL_BIN" "$BUILD"/libcreekdb_*.so | grep -v ':$' | sort -u)
+closure=$(ldd "$SHELL_BIN" "${PLUGINS[@]}" | grep -v ':$' | sort -u)
 if grep -q 'not found' <<<"$closure"; then
     grep 'not found' <<<"$closure" >&2
     exit 1
@@ -45,8 +50,9 @@ awk '$2 == "=>" { print $1, $3 }' <<<"$closure" | while read -r soname path; do
     cp -L "$path" "$PREFIX/lib/$soname"
 done
 
-# Loaded at run time, so ldd does not list them: NVRTC's builtins (expression JIT) and cuFile (GPUDirect
-# Storage, through kvikio). The symbolic links are the SONAMEs.
+# Loaded at run time, so ldd does not list them: NVRTC's builtins (expression JIT) and cuFile (which
+# libcudf's kvikio may load for Parquet files; CreekDB itself no longer calls it). The symbolic links
+# are the SONAMEs.
 nvrtc=$(awk '$1 ~ /^libnvrtc\.so/ { print $3 }' <<<"$closure")
 kvikio=$(awk '$1 == "libkvikio.so" { print $3 }' <<<"$closure")
 for f in "$(dirname "$nvrtc")"/libnvrtc-builtins.so.* "$(dirname "$kvikio")"/libcufile.so.* "$(dirname "$kvikio")"/libcufile_rdma.so.*; do

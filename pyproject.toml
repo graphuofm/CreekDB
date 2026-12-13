@@ -15,9 +15,9 @@ license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 # RAPIDS' own wheels: the same libcudf that cudf-cu12 uses, so one copy in the process. In a conda
 # env, install the conda package instead (conda/recipe): this list would bring a second libcudf.
-# The base is what ordinary queries need. Graph algorithms and vector indexes are plug-ins inside this wheel that
-# load cuGraph / cuVS on first use: the extras bring those (cuGraph needs cuVS and the CUDA math
-# libraries, together about 3 GB more). Without them such a query fails and names the extra.
+# The base is what ordinary queries need, every graph algorithm included (our own kernels). Vector indexes are a
+# plug-in inside this wheel that loads cuVS on first use: the extra creekdb[vector] brings it. Without it such a
+# query fails and names the extra.
 # NVRTC is named here, as libcudf names it (cuda-toolkit[nvrtc]==12.*, so pip picks the same wheel): libcreekdb
 # links libnvrtc.so.12 itself (fused expressions, CUDA UDFs) and creekdb/__init__.py loads it from that wheel,
 # with the libnvrtc-builtins it opens at run time next to it.
@@ -30,15 +30,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-graph = ["libcugraph-cu12==26.10.*"]
 vector = ["libcuvs-cu12==26.10.*"]
 # ATTACH DuckDB / SQLite / PostgreSQL, httpfs, llm: their plug-ins and client libraries (DuckDB, libpq,
 # SQLite with ICU, libcurl; about 30 MB) are the companion wheel tools/python/build_wheel.sh makes, which
 # pins this release of creekdb.
 connectors = ["creekdb-connectors"]
-all = ["libcugraph-cu12==26.10.*", "libcuvs-cu12==26.10.*", "creekdb-connectors"]
+all = ["libcuvs-cu12==26.10.*", "creekdb-connectors"]
 frames = ["pandas", "polars", "pyarrow"]
-rapids = ["cudf-cu12==26.10.*", "cugraph-cu12==26.10.*", "pylibcugraph-cu12==26.10.*"]
+# Interop only (to_cudf()): Python's cuDF. to_cugraph() uses cuGraph's Python package when it is already
+# installed; no extra brings it, since the engine does not use cuGraph.
+rapids = ["cudf-cu12==26.10.*"]
 graphs = ["networkx", "torch", "torch_geometric"]
 
 [tool.scikit-build]

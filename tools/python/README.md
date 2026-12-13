@@ -51,11 +51,11 @@ Checked by comparing device addresses in `test/python/test_interop.py` and `test
 
 libcugraph 26.10's Python and C API reject 64-bit CSR input (`cugraph_sg_graph_create_from_csr`:
 "Data type INT64 not allowed for edge type"), and the engine's CSR is 64-bit, so `to_cugraph` hands
-over an edge list. The engine's own `CALL wcc` and the like use the C++ API, which views the CSR
-directly with no copy (`src/graph/cugraph_bridge.h`).
+over an edge list. `to_cugraph` needs cuGraph's Python package, which no extra installs (the engine does not
+use cuGraph: `CALL wcc` and the other algorithms are its own kernels).
 
 Memory: the engine's pool is what `rmm::mr::get_current_device_resource_ref()` gives in C++ once a database is
-open, so libcugraph allocates there and `gpu_memory_limit` bounds it too. Python's cuDF allocates through
+open, so libcugraph (when the user's cuGraph runs in the process) allocates there and `gpu_memory_limit` bounds it too. Python's cuDF allocates through
 what `rmm.mr.get_current_device_resource()` holds in Python, which the engine does not change. Each buffer
 frees itself through the resource that made it, so columns can move freely between the two.
 
@@ -111,11 +111,13 @@ The wheel:
   they pass std::string, std::function, shared_ptr and exceptions to each other. RAPIDS' libraries keep the
   system's libstdc++.so.6. The CUDA runtime is linked statically; libgcc_s is the system's, libcuda the
   driver's. Everything RAPIDS is a dependency, resolved through `import creekdb` loading it.
-- Every graph algorithm is built in. Vector indexes are a plug-in in the wheel (`libcreekdb_cuvs.so`) that loads cuVS on
-  first use; the wheel still carries `libcreekdb_cugraph.so`, which no query loads. `pip install creekdb` brings only libcudf, RMM, kvikio, NVRTC and what they need: 11 wheels,
-  0.90 GB download, 1.61 GB installed (measured 2026-12-07; the creekdb wheel is 53 MB / 170 MB of it). `creekdb[graph,vector,connectors]`:
-  20 wheels, 4.02 GB download, 6.22 GB installed (libcugraph 0.97 GB, cuBLAS 0.58, cuVS 0.39, cuSPARSE 0.37,
-  cuSOLVER 0.34, NCCL 0.34 of the download; the connectors wheel 39 MB / 120 MB). Without them such a query fails and names the extra.
+- Every graph algorithm and exact vector search are built in. CAGRA, the approximate index for vector tables above
+  50,000 vectors, is an optional plug-in in the wheel (`libcreekdb_cuvs.so`) that loads cuVS on first use (without
+  creekdb[vector] such tables are searched exactly); cuGraph is neither in the wheel nor a dependency of any extra.
+  `pip install creekdb` brings only libcudf, RMM, kvikio, NVRTC and what they need: 11 wheels,
+  0.90 GB download, 1.61 GB installed (measured 2026-12-07; the creekdb wheel is 53 MB / 170 MB of it). `creekdb[vector]` adds cuVS
+  and the CUDA math libraries it needs (cuBLAS, cuSPARSE, cuSOLVER, NCCL); on 2026-12-07, with libcugraph still in,
+  `creekdb[graph,vector,connectors]` was 20 wheels, 4.02 GB download (libcugraph 0.97 GB of it).
 - NVRTC is NVIDIA's wheel (`nvidia-cuda-nvrtc-cu12`, through `cuda-toolkit[nvrtc]==12.*` as libcudf names it), a
   dependency of the creekdb wheel that `import creekdb` loads; libnvrtc opens `libnvrtc-builtins` next to itself. The
   expression JIT asks it for a cubin for the GPU (loads on any 12.x driver), and for PTX of the newest architecture

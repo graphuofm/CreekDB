@@ -198,7 +198,13 @@ TEST_F(TextPipelineE2E, ImportChunksEmbedIndexAndRetrieve) {
                            ", 'local', 'hash', 64) AS FLOAT[64]), 3) RETURN node.text, distance ORDER BY distance");
         ASSERT_EQ(hits.size(), 3u) << query;
         for (size_t r = 0; r < 3; ++r) {
-            EXPECT_EQ(hits[r][0].toString(), ranked[r].second) << query << " rank " << r;
+            // Chunks at the same distance may come in either order (the index breaks ties by node, this
+            // reference by text; "bm25 ranking of words" has two at its third place): a hit must be a chunk at
+            // that rank's distance.
+            ASSERT_TRUE(expected.count(hits[r][0].toString())) << hits[r][0].toString();
+            if (std::abs(cosine(qv, expected[hits[r][0].toString()]) + ranked[r].first) > 1e-12) {
+                EXPECT_EQ(hits[r][0].toString(), ranked[r].second) << query << " rank " << r;
+            }
             EXPECT_NEAR(creekdb::mltest::asDouble(hits[r][1]), 1 + ranked[r].first, 1e-5);
         }
     }

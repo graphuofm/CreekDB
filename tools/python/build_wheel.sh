@@ -32,7 +32,7 @@ python -m build --wheel --no-isolation --outdir "$RAW" .
 # RAPIDS' wheels provide these, and the driver provides libcuda. NVRTC is NVIDIA's wheel, which the creekdb wheel
 # depends on (pyproject.toml) and creekdb/__init__.py loads, so a private copy (59 MB) would be a second one.
 EXCLUDES=()
-for lib in 'libcudf*.so*' 'libcugraph*.so*' 'libcuvs*.so*' 'libkvikio*.so*' 'librmm*.so*' 'librapids_logger*.so*' \
+for lib in 'libcudf*.so*' 'libcuvs*.so*' 'libkvikio*.so*' 'librmm*.so*' 'librapids_logger*.so*' \
     'libnvcomp*.so*' 'libcuda.so*' 'libucx*.so*' 'libuc[pmst]*.so*' 'libcublas*.so*' 'libcusolver*.so*' \
     'libcusparse*.so*' 'libcurand*.so*' 'libcufile*.so*' 'libcudart*.so*' 'libnvrtc*.so*' 'libnvJitLink*.so*' \
     'libraft*.so*' 'libnccl*.so*'; do
@@ -53,7 +53,7 @@ for lib in libduckdb.so libicuuc.so.75 libicui18n.so.75; do
     chmod u+w "$PRIVATE/$lib"
     patchelf --replace-needed libstdc++.so.6 libstdc++-creekdb.so.6 "$PRIVATE/$lib"
 done
-# Two wheels: creekdb (the engine, its cuGraph / cuVS plug-ins) and creekdb_connectors (the plug-ins of LOAD duckdb,
+# Two wheels: creekdb (the engine, its cuVS plug-in) and creekdb_connectors (the plug-ins of LOAD duckdb,
 # sqlite, postgres, httpfs, llm, which bring DuckDB, libpq, SQLite with ICU and libcurl; pip extra
 # creekdb[connectors]). The raw wheel has both directories; this moves creekdb_connectors/ into a wheel of its own.
 SPLIT=$ROOT/build/wheel-split

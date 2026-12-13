@@ -51,9 +51,11 @@ target_link_libraries(lowmem PRIVATE creekdb)
 add_executable(replay replay.cpp)
 target_link_libraries(replay PRIVATE creekdb)
 
-# BM-07: the same algorithms through libcugraph alone, the baseline for the engine's CALLs.
-add_executable(cugraph_baseline cugraph_baseline.cpp)
-target_link_libraries(cugraph_baseline PRIVATE cugraph::cugraph rmm::rmm CUDA::cudart)
+# BM-07: the same algorithms through libcugraph alone, the baseline for the engine's CALLs (CREEKDB_BUILD_CUGRAPH).
+if(CREEKDB_BUILD_CUGRAPH)
+    add_executable(cugraph_baseline cugraph_baseline.cpp)
+    target_link_libraries(cugraph_baseline PRIVATE cugraph::cugraph rmm::rmm CUDA::cudart)
+endif()
 
 # TPC-H on node tables joined by property equality, checked against DuckDB (benchmark/queries/tpch,
 # results in benchmark/results/tpch-coverage.md). libduckdb comes with creekdb's duckdb extension.

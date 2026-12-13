@@ -13,7 +13,8 @@
 
 namespace creekdb::plugins {
 
-// `what` names the feature in the error message, e.g. "CALL wcc" or "vector indexes".
+// `what` names the feature in the error message, e.g. "CALL wcc" or "vector indexes". No query needs either:
+// vector indexes use cuVS (CAGRA) only when it is available (plugins::available).
 const creekdb_cugraph_api& cugraph(const char* what);
 const creekdb_cuvs_api& cuvs(const char* what);
 

@@ -12,10 +12,10 @@ dependencies:
   - python=3.12
   # The same RAPIDS as env creekdb.
   - libcudf=26.10.02
-  - libcugraph=26.10
   - librmm=26.10
   - cudf=26.10.02
   - pylibcudf=26.10.02
+  # cuGraph's Python package: the interop tests (to_cugraph); the engine does not use it.
   - cugraph=26.10
   # The toolchain of env creekdb.
   - cuda-version=12.6

@@ -21,6 +21,6 @@ docker run -i --rm --gpus all creek < ../pg/cookbook.sql # the cookbook statemen
 docker run -it --rm --gpus all -e CREEK_GPU_MB=2048 creek
 ```
 
-The image is about 6 GB, most of it RAPIDS and the CUDA libraries cuGraph needs. The server and its
+The image is about 6 GB, most of it RAPIDS and the CUDA libraries. The server and its
 data live in a temporary directory inside the container and are gone when `psql` exits.
 `cookbook.sql` is in the image as well: `docker run --rm --gpus all creek sh -c './try.sh < cookbook.sql'`.

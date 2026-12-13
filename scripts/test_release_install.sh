@@ -54,8 +54,9 @@ SECONDS=0
     { tail -n 30 "$T/env_create.log"; exit 1; }
 echo "   ${SECONDS} s, $(du -sh "$T/env" | cut -f1)"
 "$CONDA" list -p "$T/env" >"$T/env_packages.txt"
-# No C or C++ compiler. nvcc is there (libcugraph -> libraft-headers -> ucxx -> cuda-core -> cuda-bindings
-# -> cuda-nvcc-impl, RAPIDS' packaging), but without a host compiler it compiles nothing.
+# No C or C++ compiler. nvcc can come with RAPIDS' dependencies (it did through libcugraph -> libraft-headers ->
+# ucxx -> cuda-core -> cuda-bindings -> cuda-nvcc-impl, before libcugraph left the env), but without a host
+# compiler it compiles nothing.
 for tool in gcc g++ cc c++ x86_64-conda-linux-gnu-gcc x86_64-conda-linux-gnu-g++ clang cmake make ninja; do
     [ ! -e "$T/env/bin/$tool" ] || { echo "FAIL: the run-time env has $tool"; exit 1; }
 done

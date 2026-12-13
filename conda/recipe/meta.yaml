@@ -19,7 +19,7 @@ build:
   ignore_run_exports_from:
     - cuda-nvcc
   # The connectors' client libraries are needed only by their plug-ins (LOAD duckdb, sqlite, postgres,
-  # httpfs, llm), cuGraph and cuVS only by theirs: whatever adds them as run dependencies (libduckdb-devel's
+  # httpfs, llm), cuVS only by its: whatever adds them as run dependencies (libduckdb-devel's
   # run_export of libduckdb, the host packages' own), they are only run_constrained below.
   ignore_run_exports:
     - libduckdb
@@ -27,7 +27,6 @@ build:
     - libpq
     - libcurl
     - libsqlite
-    - libcugraph
     - libcuvs
   rpaths:
     - lib/
@@ -54,7 +53,6 @@ requirements:
     - cuda-profiler-api
     - cuda-nvrtc-dev 12.6.*
     - libcudf {{ rapids }}.*
-    - libcugraph {{ rapids }}.*
     - libcuvs {{ rapids }}.*
     - libkvikio {{ rapids }}.*
     - librmm {{ rapids }}.*
@@ -79,10 +77,10 @@ requirements:
     - {{ pin_compatible('libpq', max_pin='x') }}
     - {{ pin_compatible('libcurl', max_pin='x') }}
     - {{ pin_compatible('libsqlite', max_pin='x') }}
-    # Optional: graph algorithms and vector indexes are plug-ins (libcreekdb_cugraph, libcreekdb_cuvs) that load
-    # these on first use; `conda install libcugraph=26.10` (it brings libcuvs) enables both.
-    - {{ pin_compatible('libcugraph', max_pin='x.x') }}
+    # Optional: vector indexes are a plug-in (libcreekdb_cuvs) that loads libcuvs on first use; `conda install
+    # libcuvs=26.10` enables it. Graph algorithms are built in.
     - {{ pin_compatible('libcuvs', max_pin='x.x') }}
+    # Interop only (to_cudf, to_cugraph): the user's own cudf / cugraph, if any, of the same RAPIDS.
     - cudf {{ rapids }}.*
     - cugraph {{ rapids }}.*
     - pylibcudf {{ rapids }}.*

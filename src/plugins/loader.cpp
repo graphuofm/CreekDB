@@ -26,8 +26,10 @@ struct Plugin {
     const char* install;
 };
 
+// No query uses the cuGraph plug-in: only the comparison tests do, in a build with CREEKDB_BUILD_CUGRAPH. It is
+// not installed or packaged.
 const Plugin kCugraph{"cugraph", "cuGraph", "libcreekdb_cugraph.so", "creekdb_cugraph_plugin", "libcugraph 26.10",
-    "pip install 'creekdb[graph]' (conda: conda install libcugraph=26.10)"};
+    "a source build with libcugraph 26.10 and -DCREEKDB_BUILD_CUGRAPH=ON (comparison tests only)"};
 const Plugin kCuvs{"cuvs", "cuVS", "libcreekdb_cuvs.so", "creekdb_cuvs_plugin", "libcuvs 26.10",
     "pip install 'creekdb[vector]' (conda: conda install libcuvs=26.10)"};
 

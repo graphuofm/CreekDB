@@ -145,7 +145,7 @@ typedef struct creekdb_system_config {
     bool read_only;
     int32_t gpu_device;         /* CUDA device ordinal */
     /* The rest are read only if struct_size says the caller's struct has them. */
-    bool gpu_direct_storage;    /* raw files through GPUDirect Storage (cuFile) */
+    bool gpu_direct_storage;    /* GM-10; reads go through host buffers at present */
     uint64_t gpu_cache_limit;   /* bytes of column-chunk cache on the GPU; 0 = half of gpu_memory_limit */
     uint32_t segment_size_log2; /* log2 of rows per segment for a new database; 0 = 20 */
     uint64_t max_num_threads;   /* host worker threads, bound of the threads setting; 0 = hardware */

@@ -17,8 +17,9 @@ Every example with output runs in the test suite (`ctest -R '^Docs\.getting_star
 | Package | Version |
 |---|---|
 | `cuda-nvcc`, `cuda-nvrtc-dev`, `cuda-version` | 12.6 |
-| `libcudf`, `libcugraph`, `librmm` | 26.10 |
-| `libkvikio`, `libcuvs` | 26.10 |
+| `libcudf`, `librmm` | 26.10 |
+| `libkvikio` | 26.10 |
+| `libcuvs` (optional: the cuVS plug-in, CAGRA for very large vector indexes; `-DCREEKDB_BUILD_CUVS=OFF` leaves it out) | 26.10 |
 | `gcc_linux-64`, `gxx_linux-64` | 13.4 |
 | `cmake`, `ninja`, `ccache`, `gtest` | 4.4, 1.13, 4.14, 1.18 |
 | `libcurl`, `libsqlite`, `libduckdb-devel`, `libpq` | 8.23, 3.54, 1.2, 16 |

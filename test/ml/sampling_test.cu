@@ -1,7 +1,8 @@
 // ML-01: the GNN neighbour sampler (ml/sampling.h). Distribution checks against the exact
 // probabilities and against cuGraph 26.10's own sampler on the same zero-copy graph view (many
 // independent minibatches of one seed each), plus the structure of multi-hop samples against a
-// host reference of the documented semantics.
+// host reference of the documented semantics. The cuGraph comparisons only when built with CREEKDB_BUILD_CUGRAPH
+// (CREEKDB_HAVE_CUGRAPH); the exact ones always.
 
 #include <algorithm>
 #include <cmath>
@@ -12,12 +13,16 @@
 
 #include <gtest/gtest.h>
 
+#ifdef CREEKDB_HAVE_CUGRAPH
 #include <cugraph/sampling_functions.hpp>
 #include <raft/random/rng_state.hpp>
+#endif
 
 #include "common/gpu.h"
 #include "creekdb/exception.h"
+#ifdef CREEKDB_HAVE_CUGRAPH
 #include "graph/cugraph_bridge.h"
+#endif
 #include "graph/csr.h"
 #include "ml/sampling.h"
 
@@ -114,6 +119,7 @@ std::map<int64_t, int64_t> ourCounts(const DeviceGraph& d, int64_t v, int trials
     return counts;
 }
 
+#ifdef CREEKDB_HAVE_CUGRAPH
 // The same with cuGraph's sampler (labels = minibatches).
 std::map<int64_t, int64_t> cugraphCounts(const DeviceGraph& d, int64_t v, int trials, int32_t k, bool replace,
     bool weighted, uint64_t rngSeed, std::vector<std::vector<int64_t>>* perBatch = nullptr) {
@@ -157,6 +163,7 @@ std::map<int64_t, int64_t> cugraphCounts(const DeviceGraph& d, int64_t v, int tr
     }
     return counts;
 }
+#endif
 
 // Pearson chi-square of observed counts against expected counts.
 double chiSquare(const std::vector<double>& observed, const std::vector<double>& expected) {
@@ -168,7 +175,7 @@ double chiSquare(const std::vector<double>& observed, const std::vector<double>&
 }
 
 // Chi-square test of homogeneity of two count vectors (2 x n contingency table).
-double homogeneity(const std::vector<double>& a, const std::vector<double>& b) {
+[[maybe_unused]] double homogeneity(const std::vector<double>& a, const std::vector<double>& b) {
     double ta = 0, tb = 0;
     for (size_t i = 0; i < a.size(); ++i) {
         ta += a[i];
@@ -205,16 +212,18 @@ TEST_F(SamplingTest, UniformWithoutReplacementMatchesExactAndCugraph) {
     const int T = 20000;
     std::vector<std::vector<int64_t>> ours, theirs;
     auto a = asVector(ourCounts(d, 0, T, 3, false, false, 7, &ours), 1, 10);
-    auto b = asVector(cugraphCounts(d, 0, T, 3, false, false, 7, &theirs), 1, 10);
     for (const auto& s : ours) {
         ASSERT_EQ(s.size(), 3u);
         ASSERT_EQ(std::set<int64_t>(s.begin(), s.end()).size(), 3u); // distinct
     }
-    for (const auto& s : theirs) ASSERT_EQ(std::set<int64_t>(s.begin(), s.end()).size(), 3u);
     std::vector<double> expected(10, T * 3.0 / 10);
     EXPECT_LT(chiSquare(a, expected), kChi9);
+#ifdef CREEKDB_HAVE_CUGRAPH
+    auto b = asVector(cugraphCounts(d, 0, T, 3, false, false, 7, &theirs), 1, 10);
+    for (const auto& s : theirs) ASSERT_EQ(std::set<int64_t>(s.begin(), s.end()).size(), 3u);
     EXPECT_LT(chiSquare(b, expected), kChi9);
     EXPECT_LT(homogeneity(a, b), kChi9);
+#endif
     // Pairs are uniform too: every 3-subset has probability 1/120.
     std::map<std::vector<int64_t>, int> subsets;
     for (auto s : ours) {
@@ -228,23 +237,27 @@ TEST_F(SamplingTest, UniformWithReplacementMatchesCugraph) {
     auto d = build(starGraph());
     const int T = 10000;
     auto a = asVector(ourCounts(d, 0, T, 4, true, false, 11), 1, 10);
-    auto b = asVector(cugraphCounts(d, 0, T, 4, true, false, 11), 1, 10);
     std::vector<double> expected(10, T * 4.0 / 10);
     EXPECT_LT(chiSquare(a, expected), kChi9);
+#ifdef CREEKDB_HAVE_CUGRAPH
+    auto b = asVector(cugraphCounts(d, 0, T, 4, true, false, 11), 1, 10);
     EXPECT_LT(chiSquare(b, expected), kChi9);
     EXPECT_LT(homogeneity(a, b), kChi9);
+#endif
 }
 
 TEST_F(SamplingTest, WeightedWithReplacementMatchesExactAndCugraph) {
     auto d = build(starGraph());
     const int T = 10000, k = 4;
     auto a = asVector(ourCounts(d, 11, T, k, true, true, 5), 12, 17);
-    auto b = asVector(cugraphCounts(d, 11, T, k, true, true, 5), 12, 17);
     std::vector<double> expected;
     for (int j = 0; j < 6; ++j) expected.push_back(T * k * (1.0 + j) / 21.0);
     EXPECT_LT(chiSquare(a, expected), kChi5);
+#ifdef CREEKDB_HAVE_CUGRAPH
+    auto b = asVector(cugraphCounts(d, 11, T, k, true, true, 5), 12, 17);
     EXPECT_LT(chiSquare(b, expected), kChi5);
     EXPECT_LT(homogeneity(a, b), kChi5);
+#endif
 }
 
 TEST_F(SamplingTest, WeightedWithoutReplacementMatchesExactAndCugraph) {
@@ -252,7 +265,6 @@ TEST_F(SamplingTest, WeightedWithoutReplacementMatchesExactAndCugraph) {
     const int T = 20000, k = 2;
     std::vector<std::vector<int64_t>> ours;
     auto a = asVector(ourCounts(d, 11, T, k, false, true, 9, &ours), 12, 17);
-    auto b = asVector(cugraphCounts(d, 11, T, k, false, true, 9), 12, 17);
     for (const auto& s : ours) ASSERT_EQ(std::set<int64_t>(s.begin(), s.end()).size(), 2u);
     // Successive sampling proportional to weight: P(j) = w_j / W + sum_{i != j} w_i / W * w_j / (W - w_i).
     const double W = 21;
@@ -266,11 +278,12 @@ TEST_F(SamplingTest, WeightedWithoutReplacementMatchesExactAndCugraph) {
         expected.push_back(T * p);
     }
     // Inclusions within one draw are dependent, so compare with a loose relative bound as well.
-    for (int j = 0; j < 6; ++j) {
-        EXPECT_NEAR(a[j] / expected[j], 1.0, 0.05) << "neighbour " << j;
-        EXPECT_NEAR(b[j] / expected[j], 1.0, 0.05) << "cuGraph, neighbour " << j;
-    }
+    for (int j = 0; j < 6; ++j) EXPECT_NEAR(a[j] / expected[j], 1.0, 0.05) << "neighbour " << j;
+#ifdef CREEKDB_HAVE_CUGRAPH
+    auto b = asVector(cugraphCounts(d, 11, T, k, false, true, 9), 12, 17);
+    for (int j = 0; j < 6; ++j) EXPECT_NEAR(b[j] / expected[j], 1.0, 0.05) << "cuGraph, neighbour " << j;
     EXPECT_LT(homogeneity(a, b), kChi5);
+#endif
 }
 
 TEST_F(SamplingTest, ZeroWeightIsNeverSampled) {

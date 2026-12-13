@@ -1,0 +1,11 @@
+# Dev only: adds libcugraph to the build environment `creekdb` (conda/environment.yml), for the tests that
+# compare our graph kernels with cuGraph (own_algorithms_test, own_graph2_test, graph_test's
+# cugraph_bridge_test, ml_test's sampling comparisons) and benchmark/cugraph_baseline. Users never need it.
+#   conda env update -n creekdb -f conda/environment-compare.yml
+# then reconfigure: CMake finds libcugraph and turns CREEKDB_BUILD_CUGRAPH on (or pass -DCREEKDB_BUILD_CUGRAPH=ON).
+name: creekdb
+channels:
+  - rapidsai
+  - conda-forge
+dependencies:
+  - libcugraph=26.10

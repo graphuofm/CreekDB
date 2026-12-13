@@ -8,9 +8,6 @@
 #include <cstring>
 #include <vector>
 
-#include <kvikio/defaults.hpp>
-#include <kvikio/file_handle.hpp>
-
 #include "common/gpu.h"
 #include "creekdb/exception.h"
 
@@ -94,7 +91,16 @@ void TransferEngine::uploadBlocks(size_t bytes, void* dst, Fill&& fill) {
         next_ = 1 - next_;
         settle(slot);
         auto take = std::min(bytes - done, BLOCK_BYTES);
-        fill(slot.staging, done, take);
+        try {
+            fill(slot.staging, done, take);
+        } catch (...) {
+            // Earlier blocks may still be copying into dst: work the caller issues next on
+            // gpu::stream() (freeing dst) must wait for them.
+            if (last) {
+                orderStreamAfter(*last);
+            }
+            throw;
+        }
         GG_CUDA_CHECK(cudaEventRecord(slot.started, stream_));
         GG_CUDA_CHECK(cudaMemcpyAsync(static_cast<char*>(dst) + done, slot.staging, take,
             cudaMemcpyHostToDevice, stream_));
@@ -124,30 +130,17 @@ void TransferEngine::upload(const void* src, size_t bytes, void* dst) {
     });
 }
 
+// cuFile is no longer used: with direct storage on, files are read the way cuFile's compatibility
+// mode did, with pread into pinned buffers and DMA from there (the pipeline below).
 std::string TransferEngine::directStorageStatus() const {
-    if (!directStorage_) {
-        return "off";
-    }
-    return kvikio::defaults::is_compat_mode_preferred() ? "compatibility" : "active";
+    return directStorage_ ? "compatibility" : "off";
 }
 
 void TransferEngine::uploadFromFile(const std::string& path, uint64_t position, size_t bytes, void* dst) {
     if (bytes == 0) {
         return;
     }
-    if (directStorage_) {
-        // The buffer was allocated on this thread's stream: cuFile's threads need it valid now.
-        gpu::stream().sync();
-        kvikio::FileHandle file(path, "r");
-        auto read = file.pread(dst, bytes, position).get();
-        if (read != bytes) {
-            throw StorageException("Cannot read " + path + ": unexpected end of file.");
-        }
-        std::lock_guard lock(mutex_);
-        stats_.uploadBytes += bytes;
-        stats_.directBytes += bytes;
-        return;
-    }
+    const bool direct = directStorage_;
     int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         throw StorageException("Cannot open " + path + ": " + std::strerror(errno));
@@ -164,6 +157,9 @@ void TransferEngine::uploadFromFile(const std::string& path, uint64_t position, 
                 continue;
             }
             if (n <= 0) {
+                if (direct && n == 0) {
+                    throw StorageException("Cannot read " + path + ": unexpected end of file.");
+                }
                 throw StorageException(std::string("Cannot read a file: ") +
                                        (n == 0 ? "unexpected end of file" : std::strerror(errno)));
             }
@@ -177,10 +173,14 @@ void TransferEngine::uploadFromFile(const std::string& path, uint64_t position, 
         readInto(host.data(), 0, bytes);
         GG_CUDA_CHECK(cudaMemcpyAsync(dst, host.data(), bytes, cudaMemcpyHostToDevice, gpu::stream().get()));
         gpu::stream().sync();
-        return;
+    } else {
+        std::lock_guard lock(mutex_);
+        uploadBlocks(bytes, dst, readInto);
     }
-    std::lock_guard lock(mutex_);
-    uploadBlocks(bytes, dst, readInto);
+    if (direct) {
+        std::lock_guard lock(mutex_);
+        stats_.directBytes += bytes;
+    }
 }
 
 void TransferEngine::download(const void* src, size_t bytes, void* dst) {

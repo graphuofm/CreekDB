@@ -10,9 +10,10 @@ channels:
   - rapidsai
   - conda-forge
 dependencies:
-  # RAPIDS: libcudf, libcugraph and what the engine links of their dependencies.
+  # RAPIDS: libcudf and what the engine links of its dependencies; libcuvs for the vector-index plug-in.
+  # libcugraph is not needed: the comparison tests that use it build only when it is installed
+  # (conda/environment-compare.yml).
   - libcudf=26.10
-  - libcugraph=26.10
   - librmm=26.10
   - libcuvs=26.10
   - libkvikio=26.10

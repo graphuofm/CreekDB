@@ -18,7 +18,9 @@
 #include <cudf/transform.hpp>
 
 #include "creekdb/exception.h"
+#include "common/log.h"
 #include "graph/detail/device_utils.cuh"
+#include "graph/own_knn.h"
 #include "plugins/loader.h"
 
 namespace creekdb::graph {
@@ -191,7 +193,9 @@ struct VectorIndex::State {
     // CAGRA searches its own copy when the metric needs normalised rows (the plug-in keeps another, padded
     // to 16 bytes, when the rows are not).
     rmm::device_uvector<float> cagraData = deviceVector<float>(0);
-    // The plug-in's index over `data` (brute force) or `cagraData` / `data` (CAGRA); freed before them.
+    // Exact search is our own (graph/own_knn.h) over `data` and, for COSINE, these squared row norms.
+    rmm::device_uvector<float> norms = deviceVector<float>(0);
+    // CAGRA, when the cuVS plug-in is installed: its index over `cagraData` / `data`; freed before them.
     const creekdb_cuvs_api* cuvs = nullptr;
     void* index = nullptr;
     bool cagra = false;
@@ -279,18 +283,20 @@ VectorIndex VectorIndex::build(cudf::column_view embeddings, cudf::column_view n
             for (int64_t j = 0; j < dim; j++) ed[i * dim + j] = a.at(rp[i], j);
         });
     }
-    const auto& api = plugins::cuvs("vector index");
-    bool useCagra = n > options.exactThreshold;
+    // Exact search (our own brute force) for every size unless the table is above exactThreshold and the cuVS
+    // plug-in is installed: then CAGRA. Without the plug-in a large table is searched exactly too.
+    bool useCagra = n > options.exactThreshold && plugins::available("cuvs");
+    if (n > options.exactThreshold && !useCagra) {
+        CREEKDB_LOG(Info, "vector",
+            "vector index of " + std::to_string(n) + " vectors: exact search (the cuVS plug-in for CAGRA is not installed)");
+    }
     VectorMetric m = options.metric;
-    plugins::Error error;
-    s.cuvs = &api; // before the build: ~State destroys an index through it
     if (!useCagra) {
-        const int metric = m == VectorMetric::COSINE ? CREEKDB_VECTOR_COSINE
-                           : m == VectorMetric::DOT_PRODUCT ? CREEKDB_VECTOR_INNER_PRODUCT
-                                                            : CREEKDB_VECTOR_L2;
-        plugins::check(api.brute_force_build(pluginStream(), s.data.data(), n, dim, metric, &s.index, error.get()),
-            error, "vector index");
+        if (m == VectorMetric::COSINE) s.norms = knnSquaredNorms(s.data.data(), n, dim);
     } else {
+        const auto& api = plugins::cuvs("vector index");
+        plugins::Error error;
+        s.cuvs = &api; // before the build: ~State destroys an index through it
         const float* source = s.data.data();
         if (m == VectorMetric::COSINE) {
             s.cagraData = matrixOf(a, rows, dim, true, false);
@@ -375,8 +381,12 @@ std::unique_ptr<cudf::table> VectorIndex::search(cudf::column_view queries, int6
                     return cuda::std::get<0>(x) < cuda::std::get<0>(y);
                 const bool xv = cuda::std::get<2>(x) >= 0, yv = cuda::std::get<2>(y) >= 0;
                 if (xv != yv) return xv;
-                if (cuda::std::get<1>(x) != cuda::std::get<1>(y))
-                    return cuda::std::get<1>(x) < cuda::std::get<1>(y);
+                // A NaN distance ranks after every number (review ownknn #4: `!=` then `<` is no strict weak
+                // order once a NaN is in), then the lower node.
+                const double dx = cuda::std::get<1>(x), dy = cuda::std::get<1>(y);
+                const bool xn = isnan(dx), yn = isnan(dy);
+                if (xn != yn) return yn;
+                if (!xn && dx != dy) return dx < dy;
                 return cuda::std::get<2>(x) < cuda::std::get<2>(y);
             });
         // Output position of every kept slot, and in one read: how many are kept, and the length of a
@@ -478,10 +488,20 @@ void candidates(const VectorIndex::State& s, const ListAccess& q, int64_t numQue
         const bool cagra = s.cagra;
         auto qm = queryMatrix(q, numQueries, dim, cagra && m == VectorMetric::COSINE, m == VectorMetric::DOT_PRODUCT);
         plugins::Error error;
-        plugins::check(s.cuvs->search(pluginStream(), s.index, qm.data(), numQueries, dim, kk,
-                           filtered ? bits.data() : nullptr, o.efSearch, o.deterministic ? 1 : 0, neighbors.data(),
-                           error.get()),
-            error, "vector search");
+        if (cagra) {
+            plugins::check(s.cuvs->search(pluginStream(), s.index, qm.data(), numQueries, dim, kk,
+                               filtered ? bits.data() : nullptr, o.efSearch, o.deterministic ? 1 : 0, neighbors.data(),
+                               error.get()),
+                error, "vector search");
+        } else {
+            // The same ranking cuVS's brute force had: DOT_PRODUCT's queries are negated, so the largest inner
+            // product with them is the smallest dot product.
+            const KnnMetric km = m == VectorMetric::COSINE ? KnnMetric::COSINE
+                                 : m == VectorMetric::DOT_PRODUCT ? KnnMetric::INNER_PRODUCT
+                                                                  : KnnMetric::L2;
+            bruteForceKnn(s.data.data(), s.norms.data(), n, dim, km, qm.data(), numQueries, kk,
+                filtered ? bits.data() : nullptr, neighbors.data());
+        }
     }
     // Keep real candidates (filters and short candidate lists leave holes) and compute the exact Kuzu
     // distance in double. The buffers above are freed after these kernels were issued: a free is an

@@ -8,7 +8,8 @@
  *
  *   libcreekdb_cugraph.so   cuGraph algorithms (WCC, SCC, Leiden, BFS, SSSP, betweenness, triangles,
  *                        similarity, HITS, Katz, eigenvector, node2vec walks)   needs libcugraph
- *   libcreekdb_cuvs.so      vector indexes (brute force, CAGRA)                      needs libcuvs
+ *   libcreekdb_cuvs.so      CAGRA for vector indexes above exactThreshold (optional;  needs libcuvs
+ *                        exact search is graph/own_knn.h; brute force stays for own_knn_test)
  *
  * The interface is C: plain device pointers and sizes in, results written to buffers the caller
  * allocated (or, for an index, an opaque handle). Every call runs on the given CUDA stream and

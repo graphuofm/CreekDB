@@ -27,7 +27,6 @@
 #include <cudf/column/column_factories.hpp>
 #include <cudf/concatenate.hpp>
 #include <cudf/copying.hpp>
-#include <cudf/io/csv.hpp>
 #include <cudf/null_mask.hpp>
 #include <cudf/replace.hpp>
 #include <cudf/scalar/scalar_factories.hpp>
@@ -61,6 +60,7 @@
 #include "graph/fts.h"
 #include "graph/projected_graph.h"
 #include "graph/query_slices.h"
+#include "graph/stopwords_file.h"
 #include "graph/vector_index.h"
 #include "parser/parser.h"
 #include "planner/planner.h"
@@ -913,6 +913,8 @@ processor::DatabaseState& databaseOf(const TableFunctionContext& ctx) {
 
 // ---- FTS
 
+std::unique_ptr<cudf::column> textsColumn(const std::vector<std::string>& texts);
+
 struct FtsSpec {
     std::string table;
     std::vector<std::string> columns;
@@ -963,12 +965,7 @@ std::shared_ptr<FtsIndex> buildFts(const GraphReader& r, const FtsSpec& spec) {
             auto sl = liveRows(r, st->id);
             stop = propertyByOffset(r, st->id, p->id, sl.get());
         } else {
-            auto ro = cudf::io::csv_reader_options::builder(cudf::io::source_info{spec.stopwords})
-                          .header(-1)
-                          .dtypes(std::vector<cudf::data_type>{cudf::data_type{cudf::type_id::STRING}})
-                          .build();
-            auto read = cudf::io::read_csv(ro, detail::stream(), gpu::memoryResource());
-            stop = std::move(read.tbl->release()[0]);
+            stop = textsColumn(readStopwordsFile(spec.stopwords));
         }
         o.stopwords = stop->view();
     }

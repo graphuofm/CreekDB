@@ -1394,8 +1394,8 @@ TEST(StorageRows, AttachedDatabaseIds) {
     std::filesystem::remove_all(copy);
 }
 
-// GM-10: with direct storage on, raw files are read with cuFile; here in its compatibility mode,
-// as this machine has no nvidia-fs. Same results as the normal path.
+// GM-10: with direct storage on, raw files are read through pinned host buffers as on the normal
+// path (cuFile is no longer used; FILE_INFO says "compatibility"), and the bytes are counted.
 TEST(StorageRows, DirectStoragePathGivesTheSameResults) {
     CREEKDB_REQUIRE_REF_CORPUS(NPY_DATASET);
     auto cfg = config();

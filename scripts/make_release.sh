@@ -93,7 +93,7 @@ cp -L "$BUILD/libcreekdb.so" "$STAGE/lib/libcreekdb.so.$VERSION"
 ln -s "libcreekdb.so.$VERSION" "$STAGE/lib/$SONAME"
 ln -s "$SONAME" "$STAGE/lib/libcreekdb.so"
 # The connector plug-ins (duckdb, sqlite, postgres, httpfs, llm) stay out: creek does not load them.
-cp "$BUILD/libcreekdb_cugraph.so" "$BUILD/libcreekdb_cuvs.so" "$STAGE/lib/"
+cp "$BUILD/libcreekdb_cuvs.so" "$STAGE/lib/"
 # pg/<major>/lib/creek.so: pg/lib of the build is the creekdb-pg env's version, pg/<major>/lib the others.
 MAIN_PG=$(sed -n 's/^CREEKDB_PG_CONFIG:FILEPATH=//p' "$BUILD/CMakeCache.txt")
 MAIN_MAJOR=$("$MAIN_PG" --version | sed -n 's/^PostgreSQL \([0-9]*\).*/\1/p')

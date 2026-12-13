@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
 #include <random>
 #include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cudf/column/column.hpp>
 #include <cudf/column/column_view.hpp>
@@ -20,6 +24,28 @@ namespace creekdb::graph::test {
 inline void initGpu() {
     gpu::initialize(0, uint64_t{1} << 30);
 }
+
+// A new directory (mkdtemp) under the system's temporary directory, removed at the end of the scope.
+class TempDir {
+public:
+    explicit TempDir(const std::string& name) {
+        std::string pattern = (std::filesystem::temp_directory_path() / ("creekdb_" + name + "_XXXXXX")).string();
+        if (::mkdtemp(pattern.data()) == nullptr) {
+            throw std::runtime_error("cannot create a temporary directory");
+        }
+        path_ = pattern;
+    }
+    ~TempDir() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
 
 class GraphTest : public ::testing::Test {
 protected:

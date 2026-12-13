@@ -68,8 +68,29 @@ option(CREEKDB_PACKAGE_ONLY "Build only libcreekdb and the Python binding, witho
 find_package(CUDAToolkit 12 REQUIRED)
 find_package(rmm REQUIRED)
 find_package(cudf REQUIRED)
-find_package(cugraph REQUIRED)
-find_package(cuvs REQUIRED)
+# cuVS: optional. Exact vector search is our own kernel (src/graph/own_knn.cu); the libcreekdb_cuvs plug-in adds
+# only CAGRA, the approximate index for tables above VectorIndexOptions::exactThreshold. Built when libcuvs is
+# found.
+find_package(cuvs QUIET)
+option(CREEKDB_BUILD_CUVS "Build the cuVS plug-in (CAGRA for large vector indexes; needs libcuvs)" ${cuvs_FOUND})
+if(CREEKDB_BUILD_CUVS AND NOT cuvs_FOUND)
+    find_package(cuvs REQUIRED)
+endif()
+# cuGraph: no query uses it (every graph algorithm is our own kernel, src/graph/own_*.cu). Only the comparison
+# tests (own_algorithms_test, own_graph2_test, graph_test's cugraph_bridge_test, ml_test's sampling_test) and
+# benchmark/cugraph_baseline use it, through the libcreekdb_cugraph plug-in or directly; none of that is
+# installed. Built when libcugraph is found (conda install libcugraph=26.10, conda/environment-compare.yml).
+if(CREEKDB_PACKAGE_ONLY)
+    set(creekdbCugraphDefault OFF)
+else()
+    find_package(cugraph QUIET)
+    set(creekdbCugraphDefault ${cugraph_FOUND})
+endif()
+option(CREEKDB_BUILD_CUGRAPH "Build the cuGraph plug-in and the tests that compare with cuGraph (needs libcugraph)"
+    ${creekdbCugraphDefault})
+if(CREEKDB_BUILD_CUGRAPH AND NOT cugraph_FOUND)
+    find_package(cugraph REQUIRED)
+endif()
 if(NOT CREEKDB_PACKAGE_ONLY)
     find_package(GTest REQUIRED)
 endif()
@@ -165,11 +186,11 @@ target_include_directories(creekdb
     PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # Public headers name cudf::table and RMM types. What else libcreekdb links is its own business: PUBLIC
 # only inside this build (the conda linker does not resolve libraries through libcreekdb's RPATH).
-# cuGraph and cuVS are not linked: src/plugins/ builds libcreekdb_cugraph and libcreekdb_cuvs, which libcreekdb
-# loads on first use, so the base library runs without those libraries installed.
+# cuGraph and cuVS are not linked: src/plugins/ builds libcreekdb_cuvs (and, for the comparison tests only,
+# libcreekdb_cugraph), which libcreekdb loads on first use, so the base library runs without them installed.
 target_link_libraries(creekdb PUBLIC cudf::cudf rmm::rmm CUDA::cudart)
 # Per-thread default stream for every source of libcreekdb and of what links it in this build (tests, shell,
-# connector plug-ins), as when it came through cugraph::cugraph: the CUDA runtime calls without a stream
+# connector plug-ins): the CUDA runtime calls without a stream
 # then do not serialise with other threads' work.
 target_compile_definitions(creekdb PUBLIC $<BUILD_INTERFACE:CUDA_API_PER_THREAD_DEFAULT_STREAM>)
 add_subdirectory(src)

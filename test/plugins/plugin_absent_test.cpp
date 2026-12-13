@@ -1,8 +1,8 @@
 // light: the base library without its plug-ins (src/plugins). CREEKDB_PLUGIN_PATH points at an empty
 // directory, as on an install without creekdb[vector] or the connectors: ordinary queries and every graph
-// algorithm run (all are our own kernels; no Cypher statement needs cuGraph), vector indexes fail with a
-// message naming what to install, and neither libcugraph nor libcuvs (nor the CUDA math libraries they
-// bring) is ever loaded. The same for the connector extensions and their client libraries.
+// algorithm run (all are our own kernels; no Cypher statement needs cuGraph), vector indexes are searched
+// exactly by our own kernels (graph/own_knn.h; CAGRA needs the cuVS plug-in), and neither libcugraph nor libcuvs
+// (nor the CUDA math libraries they bring) is ever loaded. The same for the connector extensions and their client libraries.
 // Its own binary: a process loads a plug-in once, so this must run before anything else could.
 #include <gtest/gtest.h>
 
@@ -77,15 +77,27 @@ TEST_F(PluginAbsentTest, CoreRunsQueriesAndOwnAlgorithms) {
     EXPECT_FALSE(mapped("libcusolver"));
 }
 
-TEST_F(PluginAbsentTest, VectorIndexNamesTheExtra) {
+// ownknn: vector search needs no plug-in. Exact search is our own brute force at every size: a table above
+// the CAGRA threshold (50 000 vectors) is searched exactly when the cuVS plug-in is not installed.
+TEST_F(PluginAbsentTest, VectorSearchNeedsNoPlugin) {
     graph();
-    const std::string r = q("CALL CREATE_VECTOR_INDEX('N', 'v', 'emb');");
-    EXPECT_NE(r.find("vector index: needs the cuVS plug-in"), std::string::npos) << r;
-    EXPECT_NE(r.find("pip install 'creekdb[vector]'"), std::string::npos) << r;
-    EXPECT_NE(r.find(emptyDir), std::string::npos) << r; // where it looked
+    EXPECT_EQ(q("CALL CREATE_VECTOR_INDEX('N', 'v', 'emb');").rfind("ERROR", 0), std::string::npos);
+    EXPECT_EQ(q("CALL QUERY_VECTOR_INDEX('N', 'v', [3.1, 1.0, 0.0], 2) RETURN node.id ORDER BY distance;"), "3\n4");
+    EXPECT_EQ(q("CALL CREATE_VECTOR_INDEX('N', 'l', 'emb', metric := 'l2');").rfind("ERROR", 0), std::string::npos);
+    EXPECT_EQ(q("CALL QUERY_VECTOR_INDEX('N', 'l', [3.1, 1.0, 0.0], 3) RETURN node.id ORDER BY distance;"),
+        "3\n4\n2");
+    // Above the threshold.
+    ASSERT_EQ(q("CREATE NODE TABLE V(id INT64, emb FLOAT[3], PRIMARY KEY(id));").rfind("ERROR", 0), std::string::npos);
+    ASSERT_EQ(q("UNWIND range(0, 59999) AS i CREATE (:V {id: i, emb: [(i % 300) * 1.0, (i / 300) * 1.0, 1.0]});").rfind("ERROR", 0),
+        std::string::npos);
+    EXPECT_EQ(q("CALL CREATE_VECTOR_INDEX('V', 'v', 'emb', metric := 'l2');").rfind("ERROR", 0), std::string::npos);
+    EXPECT_EQ(q("CALL QUERY_VECTOR_INDEX('V', 'v', [234.2, 137.3, 1.0], 3) RETURN node.id ORDER BY distance;"),
+        "41334\n41634\n41335");
     // Row-wise distances are our own kernels.
     EXPECT_EQ(q("RETURN round(array_distance([0.0, 3.0], [4.0, 0.0]), 6) AS d;"), "5.0");
+    EXPECT_FALSE(mapped("libcreekdb_cuvs"));
     EXPECT_FALSE(mapped("libcuvs"));
+    EXPECT_FALSE(mapped("libcublas"));
 }
 
 TEST_F(PluginAbsentTest, ConnectorNamesTheExtra) {

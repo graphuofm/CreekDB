@@ -15,15 +15,15 @@ until then, `tools/python/build_wheel.sh` builds that wheel on your own machine.
 | `manylinux_2_34_x86_64` | glibc 2.34 or newer, x86-64 | Ubuntu 22.04, glibc 2.35 |
 | CUDA runtime 12.6 and NVRTC 12.6, inside the wheel | an NVIDIA driver for CUDA 12 (version 525 or newer) | driver 550 (CUDA 12.4); CUDA 12.x minor version compatibility covers the difference |
 | device code | sm_70 or newer | T4, sm_75: machine code for it is in the library |
-| `libcudf-cu12==26.10.*` and the other RAPIDS 26.10 wheels | pip downloads them: 0.9 GB for the engine alone, more with the `graph` extra (libcugraph and the CUDA math libraries it needs) | Colab preinstalls an older `cudf-cu12`; see below |
+| `libcudf-cu12==26.10.*` and the other RAPIDS 26.10 wheels | pip downloads them: 0.9 GB for the engine, every graph algorithm included | Colab preinstalls an older `cudf-cu12`; see below |
 
 The driver is older than the CUDA 12.6 the wheel was built with. That works for machine code (cubins), which is
 everything in the library for sm_70 to sm_90. Fused expression kernels are compiled at run time by NVRTC as cubins
 for the device, not PTX, for this reason.
 
 The wheel depends on RAPIDS 26.10's libraries. Colab's own `cudf-cu12` is another version: importing it next to
-`creekdb` would load a second libcudf (`creekdb.check_single_libraries()` reports it). To use cuDF and cuGraph from
-Python as well, install the extra `creekdb[rapids]`, which upgrades them to 26.10 (restart the runtime when pip
+`creekdb` would load a second libcudf (`creekdb.check_single_libraries()` reports it). To use cuDF from
+Python as well, install the extra `creekdb[rapids]`, which upgrades it to 26.10 (restart the runtime when pip
 asks). Nothing below needs it.
 
 Every graph algorithm (`CALL wcc`, `page_rank`, `louvain`, `NODE2VEC`, ...) is built in: no extra is needed.
@@ -39,7 +39,7 @@ First choose **Runtime → Change runtime type → T4 GPU**. Then:
 
 ```python
 !pip install "creekdb @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
-# with cuDF / cuGraph interop in Python as well (to_cudf, to_cugraph):
+# with cuDF interop in Python as well (to_cudf):
 # !pip install "creekdb[rapids] @ <release-url>/creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl" --extra-index-url=https://pypi.nvidia.com
 ```
 
@@ -76,10 +76,10 @@ conn.execute("""
 # [['Bob', 'Dan', 41], ['Carol', 'Dan', 41], ['Carol', 'Erin', 29]]
 ```
 
-### A cuGraph algorithm
+### A graph algorithm
 
-`PROJECT_GRAPH` names a graph over tables; `CALL wcc` runs cuGraph's weakly connected components inside the
-engine, on the engine's CSR in GPU memory.
+`PROJECT_GRAPH` names a graph over tables; `CALL wcc` runs the engine's own weakly connected components kernel
+on its CSR in GPU memory.
 
 ```python
 conn.execute("CALL PROJECT_GRAPH('Social', ['Person'], ['Knows'])")

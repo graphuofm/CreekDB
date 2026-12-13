@@ -13,8 +13,6 @@ dependencies:
   - librmm=26.10
   - libkvikio=26.10
   - rapids-logger=0.3
-  # cuGraph: CALL wcc / scc (the libcreekdb_cugraph plug-in). PageRank, Louvain and k-core need it not.
-  - libcugraph=26.10
   - cuda-version=12.6
   - cuda-cudart=12.6
   - cuda-nvrtc=12.6

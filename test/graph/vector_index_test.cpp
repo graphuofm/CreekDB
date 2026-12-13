@@ -1,4 +1,8 @@
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <map>
+#include <optional>
 #include <set>
 
 #include <cudf/column/column_factories.hpp>
@@ -6,6 +10,7 @@
 
 #include "creekdb/exception.h"
 #include "graph/vector_index.h"
+#include "plugins/loader.h"
 #include "test_util.h"
 
 using namespace creekdb;
@@ -140,6 +145,7 @@ TEST_F(VectorIndexTest, QueryOfAnotherDimensionIsAnError) {
 
 // CAGRA (approximate) vs brute force: recall@10 on random data, with and without a filter.
 TEST_F(VectorIndexTest, CagraRecall) {
+    if (!plugins::available("cuvs")) GTEST_SKIP() << "no cuVS plug-in: every index is exact";
     std::mt19937 rng(7);
     std::normal_distribution<float> normal;
     int n = 6000, numQueries = 64;
@@ -182,5 +188,108 @@ TEST_F(VectorIndexTest, CagraRecall) {
             EXPECT_GE(double(good) / truth.size(), 0.9);
         }
     }
+    }
+}
+
+// ownknn: a filter that passes fewer rows than K returns every row that passes. cuVS 26.10's brute force, which
+// exact search used before, returned fewer of them (often none) when K was larger than the rows passing: called
+// directly (test/graph/cuvs_filter_repro.cu), 5 rows passing out of 1000 and k 10 gave ten times index 0 at
+// distance 0 for L2Expanded and CosineExpanded and 3 of the 5 for InnerProduct; the slots past them hold index 0
+// (a real row that fails the filter, which the search drops).
+TEST_F(VectorIndexTest, SparseFilterReturnsEveryPassingRow) {
+    std::mt19937 rng(5);
+    std::normal_distribution<float> normal;
+    const int n = 1000;
+    std::vector<std::optional<std::vector<float>>> rows(n);
+    for (auto& r : rows) {
+        r.emplace(16);
+        for (auto& x : *r) x = normal(rng);
+    }
+    auto data = vectors(rows);
+    auto query = vectors({rows[3]});
+    std::vector<uint8_t> keep(n, 0);
+    for (int i : {3, 100, 517, 800, 999}) keep[i] = 1;
+    auto mask = toDevice(keep);
+    for (auto metric : {VectorMetric::L2, VectorMetric::COSINE, VectorMetric::DOT_PRODUCT}) {
+        auto index = VectorIndex::build(data->view(), VectorIndexOptions{metric});
+        auto h = hits(*index.search(query->view(), 10, MaskView{mask.data(), nullptr, n}));
+        std::set<int64_t> got;
+        for (auto& x : h) got.insert(x.node);
+        EXPECT_EQ(got, (std::set<int64_t>{3, 100, 517, 800, 999})) << int(metric);
+        if (metric != VectorMetric::DOT_PRODUCT) {
+            ASSERT_FALSE(h.empty());
+            EXPECT_EQ(h[0].node, 3); // the query is row 3
+        }
+    }
+}
+
+// Review ownknn #1: near neighbours of large vectors (L2 in float as |q|^2 + |x|^2 - 2 q.x made every key 0 here
+// and returned node 0 at distance 1).
+TEST_F(VectorIndexTest, L2NearNeighboursOfLargeVectors) {
+    auto data = vectors({std::vector<float>{10000, 0}, std::vector<float>{10000.25f, 0},
+        std::vector<float>{10000.5f, 0}, std::vector<float>{10000.75f, 0}, std::vector<float>{10001, 0}});
+    auto query = vectors({std::vector<float>{10001, 0}});
+    for (auto metric : {VectorMetric::L2, VectorMetric::L2SQ}) {
+        auto index = VectorIndex::build(data->view(), VectorIndexOptions{metric});
+        expectHits(hits(*index.search(query->view(), 1)), {{4, 0.0}});
+    }
+}
+
+// Review ownknn #4: a NaN distance ranks last (the merge sort's comparator was no strict weak order with it).
+TEST_F(VectorIndexTest, NaNDistanceRanksLast) {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    auto data = vectors({std::vector<float>{1, 1}, std::vector<float>{nan, 1}, std::vector<float>{2, 2}});
+    auto query = vectors({std::vector<float>{0, 0}});
+    auto index = VectorIndex::build(data->view(), VectorIndexOptions{VectorMetric::L2});
+    auto h = hits(*index.search(query->view(), 3));
+    ASSERT_EQ(h.size(), 3u);
+    EXPECT_EQ(h[0].node, 0);
+    EXPECT_NEAR(h[0].distance, std::sqrt(2.0), 1e-12);
+    EXPECT_EQ(h[1].node, 2);
+    EXPECT_NEAR(h[1].distance, std::sqrt(8.0), 1e-12);
+    EXPECT_EQ(h[2].node, 1);
+    EXPECT_TRUE(std::isnan(h[2].distance));
+}
+
+// Review ownknn #2: a query gets the same rows and distances alone and in batches of 5 and 20 (different tile
+// shapes). Every row is a permutation of the same values, so against a constant query only float rounding
+// orders them.
+TEST_F(VectorIndexTest, SameAnswerAloneOrInABatch) {
+    std::mt19937 rng(23);
+    std::normal_distribution<float> normal;
+    const int n = 3000, dim = 64;
+    std::vector<float> values(dim);
+    for (auto& v : values) v = normal(rng);
+    std::vector<std::optional<std::vector<float>>> rows(n);
+    for (auto& r : rows) {
+        std::shuffle(values.begin(), values.end(), rng);
+        r = values;
+    }
+    auto data = vectors(rows);
+    const std::vector<float> probe(dim, 0.37f);
+    for (auto metric : {VectorMetric::L2, VectorMetric::COSINE, VectorMetric::DOT_PRODUCT}) {
+        auto index = VectorIndex::build(data->view(), VectorIndexOptions{metric});
+        auto alone = hits(*index.search(vectors({probe})->view(), 10));
+        ASSERT_EQ(alone.size(), 10u);
+        for (int batch : {5, 20}) {
+            std::vector<std::optional<std::vector<float>>> qs;
+            for (int i = 0; i < batch; i++) {
+                if (i == batch - 1) {
+                    qs.push_back(probe);
+                } else {
+                    std::vector<float> other(dim);
+                    for (auto& x : other) x = normal(rng);
+                    qs.push_back(other);
+                }
+            }
+            std::vector<Hit> mine;
+            for (auto& x : hits(*index.search(vectors(qs)->view(), 10)))
+                if (x.query == batch - 1) mine.push_back(x);
+            ASSERT_EQ(mine.size(), alone.size()) << int(metric) << " batch " << batch;
+            for (size_t i = 0; i < mine.size(); i++) {
+                EXPECT_EQ(mine[i].node, alone[i].node) << int(metric) << " batch " << batch << " rank " << i;
+                EXPECT_EQ(mine[i].distance, alone[i].distance) << int(metric) << " batch " << batch << " rank " << i;
+            }
+        }
     }
 }

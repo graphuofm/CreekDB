@@ -14,8 +14,12 @@ set_property(CACHE CREEKDB_PACKAGE_KIND PROPERTY STRINGS wheel conda)
 # One file, not a versioned one with links, which a wheel would hold as copies.
 set_property(TARGET creekdb PROPERTY VERSION)
 set_property(TARGET creekdb PROPERTY SOVERSION)
-# The plug-ins (src/plugins) are installed next to libcreekdb and linked the same way.
-set(CREEKDB_PACKAGED_LIBRARIES creekdb creekdb_cugraph creekdb_cuvs creekdb_duckdb creekdb_sqlite creekdb_postgres creekdb_httpfs creekdb_llm)
+# The plug-ins (src/plugins) are installed next to libcreekdb and linked the same way. Not the cuGraph one: only
+# the comparison tests use it, and a packaged build does not make it (CREEKDB_BUILD_CUGRAPH is OFF).
+set(CREEKDB_PACKAGED_LIBRARIES creekdb creekdb_cuvs creekdb_duckdb creekdb_sqlite creekdb_postgres creekdb_httpfs creekdb_llm)
+if(NOT TARGET creekdb_cuvs) # optional (CREEKDB_BUILD_CUVS): exact vector search needs no plug-in
+    list(REMOVE_ITEM CREEKDB_PACKAGED_LIBRARIES creekdb_cuvs)
+endif()
 if(CREEKDB_PACKAGE_KIND STREQUAL "wheel")
     # Also not the build env's lib, which the root CMakeLists gives installed programs.
     set(CMAKE_INSTALL_RPATH_USE_LINK_PATH OFF)

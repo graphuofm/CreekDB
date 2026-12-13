@@ -5,15 +5,21 @@ include(CMakePackageConfigHelpers)
 install(TARGETS creekdb EXPORT creekdbTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(TARGETS creekdb_shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-# The plug-ins next to libcreekdb, where the loader looks (src/plugins/loader.h).
-set(CREEKDB_PLUGIN_TARGETS creekdb_cugraph creekdb_cuvs creekdb_duckdb creekdb_sqlite creekdb_postgres creekdb_httpfs creekdb_llm)
+# The plug-ins next to libcreekdb, where the loader looks (src/plugins/loader.h). Not the cuGraph one, which only
+# the comparison tests use.
+set(CREEKDB_PLUGIN_TARGETS creekdb_cuvs creekdb_duckdb creekdb_sqlite creekdb_postgres creekdb_httpfs creekdb_llm)
+set(creekdbCuvsInstalled "\"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_cuvs>\"")
+if(NOT TARGET creekdb_cuvs) # optional (CREEKDB_BUILD_CUVS)
+    list(REMOVE_ITEM CREEKDB_PLUGIN_TARGETS creekdb_cuvs)
+    set(creekdbCuvsInstalled "")
+endif()
 install(TARGETS ${CREEKDB_PLUGIN_TARGETS} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 # A-4: the linker flags of the build (scripts/build.sh, and the conda compiler by itself) put the build
 # env's lib directory first in the RPATH, also of the relinked files; what is installed keeps only
 # the entries chosen in the top-level CMakeLists.txt.
 install(CODE "
     foreach(installed \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb>\" \"${CMAKE_INSTALL_BINDIR}/$<TARGET_FILE_NAME:creekdb_shell>\"
-            \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_cugraph>\" \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_cuvs>\"
+            ${creekdbCuvsInstalled}
             \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_duckdb>\" \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_sqlite>\"
             \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_postgres>\" \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_httpfs>\"
             \"${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:creekdb_llm>\")
@@ -30,7 +36,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/docs/ DESTINATION ${CMAKE_INSTALL_DATADI
 # Where libcreekdb's dependencies were when it was built: a program linking the installed libcreekdb needs
 # them at link time too (a linker built for conda does not follow rpaths), and it needs the same
 # libstdc++ at run time as libcudf, one that may be newer than the system's.
-set(CREEKDB_DEPENDENCY_TARGETS cudf::cudf kvikio::kvikio rmm::rmm
+set(CREEKDB_DEPENDENCY_TARGETS cudf::cudf rmm::rmm
     CUDA::cudart CUDA::nvrtc)
 set(CREEKDB_DEPENDENCY_LIBRARY_DIRS "")
 foreach(dependency ${CREEKDB_DEPENDENCY_TARGETS})

@@ -15,5 +15,3 @@ target_sources(creekdb PRIVATE
     settings.cpp
     temporal_stream.cpp
     workload_replay.cpp)
-find_package(kvikio REQUIRED)
-target_link_libraries(creekdb PUBLIC $<BUILD_INTERFACE:kvikio::kvikio>)

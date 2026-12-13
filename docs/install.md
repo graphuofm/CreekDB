@@ -21,8 +21,8 @@ nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv
 ## creek: try it
 
 You need conda; [miniforge](https://github.com/conda-forge/miniforge) is the smallest way to get it.
-The environment holds only libraries and programs: RAPIDS 26.10 (libcudf, RMM, cuGraph), the CUDA
-12.6 runtime and NVRTC, and PostgreSQL 18: about 2.5 GB to download, 6 GB on disk.
+The environment holds only libraries and programs: RAPIDS 26.10 (libcudf, RMM), the CUDA 12.6 runtime
+and NVRTC, and PostgreSQL 18: under 2.5 GB to download, 6 GB on disk.
 
 ```bash
 curl -LO <release-url>/creek-0.1.0-linux-x86_64.tar.gz
@@ -150,13 +150,14 @@ print(conn.execute("RETURN 1 + 1 AS two").get_all())
 [[2]]
 ```
 
-Every graph algorithm (PageRank, WCC, SCC, Louvain, Leiden, k-core, `NODE2VEC`, ...) is built in and needs no
-extra. Extras, named after the wheel's URL:
+Every graph algorithm (PageRank, WCC, SCC, Louvain, Leiden, k-core, `NODE2VEC`, ...) and exact vector search
+(`CREATE_VECTOR_INDEX`, `QUERY_VECTOR_INDEX`, at any size) are built in and need no extra. Extras, named after the
+wheel's URL:
 
 | Extra | Brings | Needed for |
 |---|---|---|
-| `vector` | libcuvs | vector indexes |
-| `rapids` | cudf-cu12, cugraph-cu12 | `to_cudf()`, `to_cugraph()` in Python |
+| `vector` (optional) | libcuvs | CAGRA, an approximate index used instead of exact search for tables above 50,000 vectors; without it those are searched exactly |
+| `rapids` | cudf-cu12 | `to_cudf()` in Python |
 | `frames` | pandas, polars, pyarrow | loading and returning data frames |
 
 ```bash

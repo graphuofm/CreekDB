@@ -52,9 +52,9 @@ struct SystemConfig {
     uint64_t hostMemoryLimit = 0;
     bool readOnly = false;
     int gpuDevice = 0;
-    // GPUDirect Storage: raw files (spill files, NPY) read with cuFile straight into GPU memory;
-    // where the driver or the file system lack it, cuFile's compatibility mode goes through host
-    // buffers. Parquet files follow kvikio's own setting (KVIKIO_COMPAT_MODE).
+    // GPUDirect Storage: cuFile is not used at present; raw files (spill files, NPY) are read
+    // through pinned host buffers either way and FILE_INFO reports "compatibility". Parquet files
+    // follow kvikio's own setting inside libcudf (KVIKIO_COMPAT_MODE).
     bool gpuDirectStorage = false;
     // Device memory the column-chunk cache may hold; 0 means half of gpuMemoryLimit.
     uint64_t gpuCacheLimit = 0;

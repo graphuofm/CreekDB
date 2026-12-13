@@ -18,7 +18,7 @@ namespace creekdb::storage {
 struct TransferStats {
     uint64_t uploadBytes = 0;
     uint64_t downloadBytes = 0;
-    uint64_t directBytes = 0;   // read through cuFile
+    uint64_t directBytes = 0;   // read with direct storage on
     uint64_t dmaMicros = 0;     // time the copies took on the GPU's copy engine
     uint64_t blockedMicros = 0; // of it, time a host thread waited for a copy
     // Share of the DMA time the host was free to do other work: 1 - blocked / dma.
@@ -32,14 +32,13 @@ public:
     // dst: device memory allocated on gpu::stream(). src may be freed on return. Later work on
     // gpu::stream() runs after the copy.
     void upload(const void* src, size_t bytes, void* dst);
-    // The same, reading the bytes straight from a file: into the pinned buffers, or, with direct
-    // storage on (GM-10), with cuFile from the drive to GPU memory. Blocks until then in that case.
+    // The same, reading the bytes straight from a file with pread into the pinned buffers.
     void uploadFromFile(const std::string& path, uint64_t position, size_t bytes, void* dst);
-    // GM-10: whether uploadFromFile goes through cuFile. Where the driver or the file system lack
-    // GPUDirect Storage, cuFile's compatibility mode reads through host buffers.
+    // GM-10: cuFile is no longer linked; the setting only counts the bytes read (directBytes) and
+    // reports "compatibility", which is what cuFile did without GPUDirect support.
     void setDirectStorage(bool enabled) { directStorage_ = enabled; }
     bool directStorage() const { return directStorage_; }
-    // "off", "compatibility" (cuFile without GPUDirect) or "active".
+    // "off" or "compatibility" (read through host buffers).
     std::string directStorageStatus() const;
     // Blocks until `bytes` at dst are valid: earlier work on gpu::stream() is finished first.
     void download(const void* src, size_t bytes, void* dst);

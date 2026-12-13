@@ -1,4 +1,5 @@
 #include "storage/temporal_timezone.h"
+#include "storage/string_match.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,8 +9,6 @@
 #include <cudf/copying.hpp>
 #include <cudf/replace.hpp>
 #include <cudf/scalar/scalar.hpp>
-#include <cudf/strings/contains.hpp>
-#include <cudf/strings/regex/regex_program.hpp>
 #include <cudf/strings/strings_column_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
@@ -224,10 +223,7 @@ std::unique_ptr<cudf::column> applySessionZone(std::unique_ptr<cudf::column> par
         return parsed;
     }
     // A date, then anything, ending in Z or a +hh[:mm] offset: the text fixed its own instant.
-    auto regex = cudf::strings::regex_program::create(
-        "^\\s*-?[0-9]+-[0-9]+-[0-9]+.*([Zz]|[+-][0-9]+(:[0-9]+)?)\\s*$");
-    auto explicitZone = cudf::strings::contains_re(cudf::strings_column_view(text), *regex, gpu::stream(),
-        gpu::memoryResource());
+    auto explicitZone = hasExplicitZone(text);
     auto local = zone->localToUtc(parsed->view());
     // A NULL text parses to NULL either way.
     cudf::numeric_scalar<bool> no(false, true, gpu::stream(), gpu::memoryResource());

@@ -33,7 +33,9 @@ if(CREEKDB_PACKAGE_ONLY)
     # The plug-ins next to libcreekdb, where the loader looks (src/plugins/loader.h). In a wheel the connectors
     # go to creekdb_connectors/, which build_wheel.sh makes a wheel of its own (creekdb[connectors]): they bring
     # DuckDB, libpq, SQLite with ICU and libcurl, which the base wheel then does not carry.
-    install(TARGETS creekdb_cugraph creekdb_cuvs LIBRARY DESTINATION creekdb COMPONENT python)
+    if(TARGET creekdb_cuvs) # optional (CREEKDB_BUILD_CUVS)
+        install(TARGETS creekdb_cuvs LIBRARY DESTINATION creekdb COMPONENT python)
+    endif()
     if(CREEKDB_PACKAGE_KIND STREQUAL "wheel")
         set(CREEKDB_CONNECTOR_DIR creekdb_connectors)
     else()
@@ -45,8 +47,7 @@ if(CREEKDB_PACKAGE_ONLY)
     if(CREEKDB_PACKAGE_KIND STREQUAL "wheel")
         # Conda's compiler adds the env's lib as an RPATH of its own, which install() keeps.
         install(CODE [[
-            foreach(library "$<TARGET_FILE_NAME:creekdb>" "$<TARGET_FILE_NAME:creekdb_python>"
-                    "$<TARGET_FILE_NAME:creekdb_cugraph>" "$<TARGET_FILE_NAME:creekdb_cuvs>")
+            foreach(library "$<TARGET_FILE_NAME:creekdb>" "$<TARGET_FILE_NAME:creekdb_python>")
                 file(RPATH_SET FILE "${CMAKE_INSTALL_PREFIX}/creekdb/${library}" NEW_RPATH "$ORIGIN")
             endforeach()
             foreach(library "$<TARGET_FILE_NAME:creekdb_duckdb>" "$<TARGET_FILE_NAME:creekdb_sqlite>"
@@ -54,6 +55,11 @@ if(CREEKDB_PACKAGE_ONLY)
                 file(RPATH_SET FILE "${CMAKE_INSTALL_PREFIX}/creekdb_connectors/${library}" NEW_RPATH "$ORIGIN")
             endforeach()
         ]] COMPONENT python)
+        if(TARGET creekdb_cuvs)
+            install(CODE [[
+                file(RPATH_SET FILE "${CMAKE_INSTALL_PREFIX}/creekdb/$<TARGET_FILE_NAME:creekdb_cuvs>" NEW_RPATH "$ORIGIN")
+            ]] COMPONENT python)
+        endif()
     endif()
     return()
 endif()

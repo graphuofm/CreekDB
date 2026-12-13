@@ -22,12 +22,12 @@ import atexit as _atexit
 from importlib import import_module as _import_module
 
 
-# The base needs libcudf, RMM and kvikio; every graph algorithm is built in. cuVS is used through a plug-in that
-# the engine loads on first use (vector indexes); its wheels come with the extra creekdb[vector] and are loaded
-# only then, so `import creekdb` stays small. No query loads the cuGraph plug-in any more (only the comparison
-# tests do); the entry for it below stays while the plug-in and the extra creekdb[graph] do.
+# The base needs libcudf, RMM and kvikio; every graph algorithm and exact vector search are built in. cuVS is used
+# through an optional plug-in that the engine loads when it builds a vector index above 50,000 vectors (CAGRA); its
+# wheels come with the extra creekdb[vector] and are loaded only then, so `import creekdb` stays small. The cuGraph
+# plug-in is not packaged (only the comparison tests of a source build use it).
 _BASE_WHEELS = ("rapids_logger", "librmm", "libkvikio", "libcudf")
-_PLUGIN_WHEELS = {"cugraph": ("libraft", "libcuvs", "libcugraph"), "cuvs": ("libraft", "libcuvs")}
+_PLUGIN_WHEELS = {"cuvs": ("libraft", "libcuvs")}
 
 
 def _load_rapids_wheels(names):

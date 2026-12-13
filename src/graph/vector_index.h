@@ -1,7 +1,9 @@
 #pragma once
 
-// GPU vector index (XT-30..34) on cuVS: exact brute force (GEMM-based, tensor cores) for small
-// tables, CAGRA graph index above a threshold; batched queries; candidate filters.
+// GPU vector index (XT-30..34): brute force over every row (our own kernels, graph/own_knn.h: candidates by
+// float distance, the distances returned computed in double) for any size, and the
+// CAGRA graph index of the optional cuVS plug-in above a threshold when that plug-in is installed; batched
+// queries; candidate filters.
 //
 // Distances follow Kuzu's vector extension (checked against Kuzu 0.11.3):
 //   COSINE       1 - cosine similarity
@@ -29,7 +31,8 @@ enum class VectorMetric : uint8_t { COSINE = 0, L2 = 1, L2SQ = 2, DOT_PRODUCT = 
 
 struct VectorIndexOptions {
     VectorMetric metric = VectorMetric::COSINE;
-    // Up to this many vectors the index is exact (brute force); above it CAGRA.
+    // Up to this many vectors the index is exact (brute force); above it CAGRA if the cuVS plug-in is
+    // installed, else exact too.
     int64_t exactThreshold = 50000;
     // CAGRA graph degrees (Kuzu's mu / ml play the same role for its HNSW).
     int64_t graphDegree = 32;

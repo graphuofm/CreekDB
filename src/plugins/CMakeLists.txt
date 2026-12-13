@@ -17,5 +17,12 @@ function(creekdb_plugin target source)
     add_dependencies(creekdb ${target})
 endfunction()
 
-creekdb_plugin(creekdb_cugraph cugraph_plugin.cu cugraph::cugraph)
-creekdb_plugin(creekdb_cuvs cuvs_plugin.cu cuvs::cuvs)
+# The cuGraph plug-in serves only the comparison tests (CREEKDB_BUILD_CUGRAPH, top-level CMakeLists.txt); no
+# query loads it and it is not installed.
+if(CREEKDB_BUILD_CUGRAPH)
+    creekdb_plugin(creekdb_cugraph cugraph_plugin.cu cugraph::cugraph)
+endif()
+# Optional (CREEKDB_BUILD_CUVS): without it vector indexes are exact at every size.
+if(CREEKDB_BUILD_CUVS)
+    creekdb_plugin(creekdb_cuvs cuvs_plugin.cu cuvs::cuvs)
+endif()

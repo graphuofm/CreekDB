@@ -14,8 +14,6 @@
 #include <cudf/io/parquet.hpp>
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/strings/combine.hpp>
-#include <cudf/strings/contains.hpp>
-#include <cudf/strings/regex/regex_program.hpp>
 #include <cudf/strings/replace.hpp>
 #include <cudf/strings/strings_column_view.hpp>
 
@@ -23,6 +21,7 @@
 #include "expression/cast.h"
 #include "creekdb/exception.h"
 #include "storage/file_reader.h"
+#include "storage/string_match.h"
 #include "storage/temp_files.h"
 #include "storage/value_column.h"
 #include "extension/json/json_file.h"
@@ -198,17 +197,8 @@ void FileWriter::write(const Chunk& chunk) {
 // delimiter, quote, escape or newline is quoted with its quotes and escapes escaped.
 std::vector<char> FileWriter::customCsvBytes(const cudf::table_view& text) {
     const std::string quote(1, options_.quote), escape(1, options_.escape), delimiter(1, options_.delimiter);
-    auto regexEscape = [](char c) {
-        std::string out;
-        if (std::string("\\^$.|?*+()[]{}").find(c) != std::string::npos) {
-            out += '\\';
-        }
-        out += c;
-        return out;
-    };
-    std::string special = regexEscape(options_.delimiter) + "|" + regexEscape(options_.quote) + "|" +
-                          regexEscape(options_.escape) + "|\\n|\\r";
-    auto program = cudf::strings::regex_program::create(special);
+    // A field is quoted when it holds the delimiter, the quote, the escape or a line break.
+    const std::string special{options_.delimiter, options_.quote, options_.escape, '\n', '\r'};
     std::vector<std::unique_ptr<cudf::column>> fields;
     std::vector<cudf::column_view> views;
     cudf::string_scalar quoteScalar(quote, true, gpu::stream()), emptyScalar("", true, gpu::stream());
@@ -219,7 +209,7 @@ std::vector<char> FileWriter::customCsvBytes(const cudf::table_view& text) {
             continue;
         }
         cudf::strings_column_view strings(column);
-        auto needsQuote = cudf::strings::contains_re(strings, *program, gpu::stream());
+        auto needsQuote = containsAnyByte(column, special);
         // The escape first, then the quote, so the added escapes are not escaped again.
         cudf::string_scalar escapeScalar(escape, true, gpu::stream()), escaped(escape + escape, true, gpu::stream()),
             quoteTarget(quote, true, gpu::stream()), quoteEscaped(escape + quote, true, gpu::stream());

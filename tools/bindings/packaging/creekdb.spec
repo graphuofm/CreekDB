@@ -16,7 +16,7 @@ Requires:       glibc >= 2.28
 
 %description
 CreekDB runs Cypher queries on an NVIDIA GPU (sm_70 or newer). Contains the creekdb command-line
-client, the library with its C and C++ headers under /opt/creekdb, and the libcudf, libcugraph and CUDA
+client, the library with its C and C++ headers under /opt/creekdb, and the libcudf and CUDA
 libraries it needs. The NVIDIA driver, which provides libcuda.so.1, must be installed separately.
 
 %install

@@ -121,8 +121,8 @@ protected:
     std::unique_ptr<Connection> conn_;
 };
 
-// The graph algorithms are our own kernels: with the cuGraph plug-in installed, none of them loads it.
-// The plug-in itself still loads through the loader (its libcugraph resolves, every symbol it takes from
+// The graph algorithms are our own kernels: with the cuGraph plug-in built, none of them loads it.
+// The plug-in itself (built only with CREEKDB_BUILD_CUGRAPH, for the comparison tests) still loads through the loader (its libcugraph resolves, every symbol it takes from
 // libcreekdb exists), on first use only.
 TEST_F(PluginLoaderTest, CugraphPluginLoadsOnlyWhenAsked) {
     open();
@@ -135,18 +135,35 @@ TEST_F(PluginLoaderTest, CugraphPluginLoadsOnlyWhenAsked) {
         "10");
     EXPECT_FALSE(mapped("libcreekdb_cugraph.so")) << "a graph algorithm loaded the cuGraph plug-in";
     EXPECT_FALSE(mapped("libcugraph"));
+#ifndef CREEKDB_HAVE_CUGRAPH
+    // Built without CREEKDB_BUILD_CUGRAPH: there is no plug-in to open.
+    EXPECT_FALSE(plugins::available("cugraph"));
+    EXPECT_FALSE(mapped("libcugraph"));
+    return;
+#endif
     ASSERT_TRUE(plugins::available("cugraph"));
     EXPECT_TRUE(mapped("libcreekdb_cugraph.so"));
     EXPECT_TRUE(mapped("libcugraph"));
     EXPECT_NE(plugins::cugraph("test").wcc, nullptr);
 }
 
+// Exact search is our own kernel (graph/own_knn.h): a small index does not load the cuVS plug-in. A table above
+// the CAGRA threshold (50 000 vectors) does.
 TEST_F(PluginLoaderTest, CuvsPluginRunsAVectorQuery) {
     open();
     graph();
-    EXPECT_FALSE(mapped("libcuvs"));
     EXPECT_EQ(q("CALL CREATE_VECTOR_INDEX('N', 'v', 'emb');").rfind("ERROR", 0), std::string::npos);
     EXPECT_EQ(q("CALL QUERY_VECTOR_INDEX('N', 'v', [3.1, 1.0, 0.0], 2) RETURN node.id ORDER BY distance;"), "3\n4");
+    EXPECT_FALSE(mapped("libcreekdb_cuvs.so")) << "an exact vector index loaded the cuVS plug-in";
+    EXPECT_FALSE(mapped("libcuvs"));
+#ifndef CREEKDB_HAVE_CUVS
+    GTEST_SKIP() << "built without the cuVS plug-in (CREEKDB_BUILD_CUVS)";
+#endif
+    ASSERT_EQ(q("CREATE NODE TABLE V(id INT64, emb FLOAT[3], PRIMARY KEY(id));").rfind("ERROR", 0), std::string::npos);
+    ASSERT_EQ(q("UNWIND range(0, 59999) AS i CREATE (:V {id: i, emb: [(i % 300) * 1.0, (i / 300) * 1.0, 1.0]});").rfind("ERROR", 0),
+        std::string::npos);
+    EXPECT_EQ(q("CALL CREATE_VECTOR_INDEX('V', 'v', 'emb', metric := 'l2');").rfind("ERROR", 0), std::string::npos);
+    EXPECT_EQ(q("CALL QUERY_VECTOR_INDEX('V', 'v', [234.2, 137.3, 1.0], 1) RETURN node.id;"), "41334");
     EXPECT_TRUE(mapped("libcreekdb_cuvs.so"));
     EXPECT_TRUE(mapped("libcuvs"));
 }
@@ -179,7 +196,16 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
     setenv("CREEKDB_PLUGIN_PATH", CREEKDB_MISMATCH_PLUGIN_DIR, 1);
     open();
     graph();
-    const std::string index = q("CALL CREATE_VECTOR_INDEX('N', 'v1', 'emb');");
+    // (No query needs the cuVS plug-in below 50 000 vectors: ask for it directly.)
+    auto refused = [](const char* what) -> std::string {
+        try {
+            plugins::cuvs(what);
+        } catch (const std::exception& e) {
+            return e.what();
+        }
+        return "loaded";
+    };
+    const std::string index = refused("vector index");
     EXPECT_NE(index.find("libcreekdb_cuvs.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
         std::string::npos) << index;
     EXPECT_NE(index.find("Install the plug-in of the same release"), std::string::npos) << index;
@@ -189,7 +215,7 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
         std::string::npos) << load;
     // A relative directory is not searched.
     setenv("CREEKDB_PLUGIN_PATH", ".", 1);
-    const std::string relative = q("CALL CREATE_VECTOR_INDEX('N', 'v2', 'emb');");
+    const std::string relative = refused("vector index");
     EXPECT_NE(relative.find("vector index: needs the cuVS plug-in"), std::string::npos) << relative;
     EXPECT_NE(relative.find("(no directory)"), std::string::npos) << relative;
     const std::string relativeLoad = q("LOAD sqlite;");

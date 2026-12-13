@@ -26,6 +26,7 @@ target_sources(creekdb PRIVATE
     temporal_tcsr_merge.cu
     temporal_timezone.cu
     text_parse.cu
+    string_match.cu
     transfer.cpp
     transaction.cpp
     transaction_extra.cpp
