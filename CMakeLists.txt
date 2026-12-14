@@ -10,6 +10,12 @@ endif()
 # CMAKE_CUDA_ARCHITECTURES=release asks for this list explicitly (scripts/build.sh CUDA_ARCH=release);
 # development builds pass one architecture (scripts/build.sh: 86, this machine).
 set(CREEKDB_RELEASE_CUDA_ARCHITECTURES 70-real 75-real 80-real 86-real 89-real 90)
+# The self-contained build (CREEKDB_STATIC_DEPS below, CUDA 12.9) has machine code for Blackwell too, sm_100
+# and sm_120, and its PTX is compute_120; no sm_89 (Ada runs the sm_86 code, as in RAPIDS' own builds).
+# The same list as scripts/build_static_deps.sh gives libcudf.
+if(CREEKDB_STATIC_DEPS)
+    set(CREEKDB_RELEASE_CUDA_ARCHITECTURES 70-real 75-real 80-real 86-real 90-real 100-real 120)
+endif()
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "release")
     set(CMAKE_CUDA_ARCHITECTURES ${CREEKDB_RELEASE_CUDA_ARCHITECTURES})
 endif()
@@ -65,9 +71,25 @@ endif()
 # AP-18: a wheel or conda package holds the library and the Python package only.
 option(CREEKDB_PACKAGE_ONLY "Build only libcreekdb and the Python binding, without tests and tools" OFF)
 
+# slim: the self-contained release library. scripts/build_static_deps.sh builds libcudf and what it needs
+# as static libraries; with CMAKE_PREFIX_PATH at its prefix, libcreekdb links them, the CUDA runtime, NVRTC
+# and libstdc++ statically and needs nothing but glibc and the NVIDIA driver at run time (docs/install.md).
+# cuGraph and cuVS are not built: their plug-ins, and the tests and tools that link them, are left out.
+option(CREEKDB_STATIC_DEPS "Link libcudf, RMM, kvikio, nvCOMP, the CUDA runtime, NVRTC and libstdc++ statically" OFF)
+
 find_package(CUDAToolkit 12 REQUIRED)
 find_package(rmm REQUIRED)
 find_package(cudf REQUIRED)
+if(CREEKDB_STATIC_DEPS)
+    get_target_property(creekdbCudfType cudf::cudf TYPE)
+    if(NOT creekdbCudfType STREQUAL "STATIC_LIBRARY")
+        message(FATAL_ERROR "CREEKDB_STATIC_DEPS: found a shared libcudf (${cudf_DIR}); put the prefix of "
+            "scripts/build_static_deps.sh first in CMAKE_PREFIX_PATH")
+    endif()
+    # No plug-in linking RAPIDS' shared libraries next to the self-contained engine.
+    set(CREEKDB_BUILD_CUVS OFF CACHE BOOL "" FORCE)
+    set(CREEKDB_BUILD_CUGRAPH OFF CACHE BOOL "" FORCE)
+endif()
 # cuVS: optional. Exact vector search is our own kernel (src/graph/own_knn.cu); the libcreekdb_cuvs plug-in adds
 # only CAGRA, the approximate index for tables above VectorIndexOptions::exactThreshold. Built when libcuvs is
 # found.
@@ -188,7 +210,33 @@ target_include_directories(creekdb
 # only inside this build (the conda linker does not resolve libraries through libcreekdb's RPATH).
 # cuGraph and cuVS are not linked: src/plugins/ builds libcreekdb_cuvs (and, for the comparison tests only,
 # libcreekdb_cugraph), which libcreekdb loads on first use, so the base library runs without them installed.
-target_link_libraries(creekdb PUBLIC cudf::cudf rmm::rmm CUDA::cudart)
+if(CREEKDB_STATIC_DEPS)
+    # All of it inside libcreekdb, and none of it exported (--exclude-libs for the archives, the version
+    # script below for what our own objects instantiate), so a process that also loads RAPIDS' or the
+    # system's libstdc++, libcudart or librmm sees no clash. What links
+    # libcreekdb in this build (tests, shell) links the static libraries itself if it calls them directly.
+    target_link_libraries(creekdb PUBLIC cudf::cudf rmm::rmm CUDA::cudart_static)
+    # --gc-sections drops the functions of the archives' objects that nothing calls (libcudf is built with
+    # function sections, scripts/build_static_deps.sh). libgcc stays the shared libgcc_s.so.1, which every
+    # Linux has: one unwinder for the whole process. With a second, static one inside libcreekdb, an
+    # exception thrown in libcreekdb and caught in the program aborts in _Unwind_SetGR (the program's
+    # personality routine calls the shared unwinder with the static one's context; seen in expression_test).
+    # -Bsymbolic-functions: libcreekdb's calls to functions it defines (the std:: templates it instantiates
+    # among them) stay inside it, so a program's or another library's copy of std::call_once & co. never
+    # runs against libcreekdb's own libstdc++ state (seen: SIGSEGV in std::promise::set_value of a kvikio
+    # thread when expression_e2e_test's instantiation won).
+    target_link_options(creekdb PRIVATE -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--gc-sections
+        -Wl,-Bsymbolic-functions)
+    # Exports: the C API and creekdb:: only (src/libcreekdb_static.map). Without it libcreekdb exported ~9,700
+    # symbols, std::, thrust, cudf and rmm instantiations among them (2,681 of them GNU_UNIQUE), which a C++
+    # library loaded later into the global scope could bind to.
+    target_link_options(creekdb PRIVATE "-Wl,--version-script=${PROJECT_SOURCE_DIR}/src/libcreekdb_static.map")
+    set_property(TARGET creekdb APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/src/libcreekdb_static.map")
+    # The plug-in loader opens no RAPIDS plug-in (src/plugins/loader.cpp); tests see the definition too.
+    target_compile_definitions(creekdb PUBLIC $<BUILD_INTERFACE:CREEKDB_SELF_CONTAINED>)
+else()
+    target_link_libraries(creekdb PUBLIC cudf::cudf rmm::rmm CUDA::cudart)
+endif()
 # Per-thread default stream for every source of libcreekdb and of what links it in this build (tests, shell,
 # connector plug-ins): the CUDA runtime calls without a stream
 # then do not serialise with other threads' work.
@@ -203,6 +251,17 @@ endif()
 
 enable_testing()
 add_subdirectory(test)
+if(CREEKDB_STATIC_DEPS)
+    # The shell, the tests (but test/install), the benchmark tools and creek; no Python binding (it is
+    # packaged against RAPIDS' wheels) and no install rules (cmake/, which export the shared dependencies).
+    add_subdirectory(tools/shell)
+    add_subdirectory(benchmark)
+    option(CREEKDB_BUILD_PG "Build the creek PostgreSQL extension (needs pg_config, see pg/CMakeLists.txt)" OFF)
+    if(CREEKDB_BUILD_PG)
+        add_subdirectory(pg)
+    endif()
+    return()
+endif()
 add_subdirectory(tools)
 add_subdirectory(test/docs)
 add_subdirectory(benchmark)

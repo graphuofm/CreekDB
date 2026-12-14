@@ -10,18 +10,23 @@
 #                    `postgres` on PATH is a conda env's and such packages exist, name one)
 #   --pg-config FILE that server's pg_config
 #   --rapids DIR     the lib directory with libcudf.so & co. (the conda env of environment.yml);
-#                    default: the server's own lib if it has them, else $CONDA_PREFIX/lib
+#                    default: the server's own lib if it has them, else $CONDA_PREFIX/lib. Not used by
+#                    the self-contained tree (creek-*-static.tar.gz, lib/self-contained), whose engine has
+#                    libcudf, the CUDA runtime and libstdc++ inside it
 #   --pg-user NAME   the account the server runs as (default postgres), for the checks run as root
 #
 # Puts, for the server's major version:
 #   <pkglibdir>/creek.so                     the creek.so built for that version
-#   <pkglibdir>/creekdb/                     libcreekdb and its plug-ins (creek.so looks there: RPATH)
-#   <pkglibdir>/creekdb/rapids -> DIR        a link to the RAPIDS libraries (libcreekdb looks there)
+#   <pkglibdir>/creekdb/                     libcreekdb and its plug-ins (creek.so looks there: RPATH);
+#                                            plug-ins there that this tree lacks (an earlier install's)
+#                                            are removed
+#   <pkglibdir>/creekdb/rapids -> DIR        a link to the RAPIDS libraries (libcreekdb looks there); not
+#                                            for the self-contained tree
 #   <sharedir>/extension/creek.control, creek--*.sql
 # and prints what to add to postgresql.conf. It changes no setting and restarts nothing. Files are
 # replaced by renaming new copies over them, so a running server keeps the ones it has loaded.
-# A system PostgreSQL's directories belong to root: run it with sudo (and --rapids, as sudo drops
-# CONDA_PREFIX).
+# A system PostgreSQL's directories belong to root: run it with sudo (and, but for the self-contained
+# tree, --rapids, as sudo drops CONDA_PREFIX).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/creek_env.sh"
@@ -36,7 +41,7 @@ while [ $# -gt 0 ]; do
     --rapids) RAPIDS_ARG=${2:?--rapids needs a directory}; shift ;;
     --pg-user) PGUSER_ARG=${2:?--pg-user needs a name}; shift ;;
     --uninstall) UNINSTALL=1 ;;
-    -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (--help)" ;;
     esac
     shift
@@ -84,7 +89,7 @@ if [ ! -w "$LIBDIR" ] || [ ! -w "$EXTDIR" ]; then
     if [ "$UNINSTALL" = 1 ]; then
         CMD+=(--uninstall)
     else
-        R=${RAPIDS_ARG:-$(creek_rapids_dir "$BIN")}
+        R=${RAPIDS_ARG:-$(creek_engine_self_contained "$HERE/lib/libcreekdb.so" || creek_rapids_dir "$BIN")}
         [ -z "$R" ] || CMD+=(--rapids "$R")
     fi
     die "$LIBDIR and $EXTDIR belong to $(stat -c %U "$LIBDIR"); run as that user or root:
@@ -104,8 +109,11 @@ if [ "$UNINSTALL" = 1 ]; then
     exit 0
 fi
 
-# 2. The RAPIDS libraries the engine needs.
-if [ -n "$RAPIDS_ARG" ]; then
+# 2. The RAPIDS libraries the engine needs (none for the self-contained engine).
+if creek_engine_self_contained "$HERE/lib/libcreekdb.so"; then
+    [ -z "$RAPIDS_ARG" ] || warn "this engine is self-contained; --rapids $RAPIDS_ARG is not used"
+    RAPIDS=
+elif [ -n "$RAPIDS_ARG" ]; then
     [ -e "$RAPIDS_ARG/libcudf.so" ] || die "no libcudf.so in $RAPIDS_ARG"
     RAPIDS=$(readlink -f "$RAPIDS_ARG")
 else
@@ -134,8 +142,14 @@ for f in "$HERE"/lib/libcreekdb*; do
         put "$f" "$ENGINE_DIR/$(basename "$f")" 0755
     fi
 done
-if [ "$(readlink -f "$LIBDIR")" = "$RAPIDS" ]; then
-    rm -f "$ENGINE_DIR/rapids"	# the server's own lib has RAPIDS (a conda env with both)
+# Plug-ins an earlier install put here that this tree does not have (the conda tarball's libcreekdb_cuvs.so
+# under the self-contained engine, say): removed, so the engine cannot load a plug-in of another build.
+for f in "$ENGINE_DIR"/libcreekdb_*.so; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    [ -e "$HERE/lib/$(basename "$f")" ] || rm -f "$f"
+done
+if [ -z "$RAPIDS" ] || [ "$(readlink -f "$LIBDIR")" = "$RAPIDS" ]; then
+    rm -f "$ENGINE_DIR/rapids"	# self-contained, or the server's own lib has RAPIDS (a conda env with both)
 else
     ln -sfn "$RAPIDS" "$ENGINE_DIR/rapids"
 fi

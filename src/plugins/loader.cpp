@@ -167,6 +167,17 @@ std::mutex openMutex; // one plug-in opened at a time; held across dlopen, never
 
 template <typename Api>
 const Api& get(const Plugin& p, const Api*& cache, const char* what) {
+#ifdef CREEKDB_SELF_CONTAINED
+    // slim: the self-contained engine (CREEKDB_STATIC_DEPS) has libcudf, RMM, the CUDA runtime and libstdc++
+    // inside it. A RAPIDS plug-in -- say a libcreekdb_cuvs.so an earlier conda install left next to it --
+    // would bring shared copies of all of them into the process, so none is ever opened. Vector indexes then
+    // stay exact (plugins::available("cuvs") is false).
+    (void)cache;
+    throw RuntimeException(std::string(what) + ": needs the " + p.title +
+                           " plug-in, which the self-contained CreekDB build does not load (it would bring " +
+                           "shared RAPIDS libraries and a second libstdc++ into the process). Use the conda " +
+                           "release for " + p.title + ".");
+#endif
     {
         std::lock_guard lock(openMutex);
         if (cache != nullptr) return *cache;

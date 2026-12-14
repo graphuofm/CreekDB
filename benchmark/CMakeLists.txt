@@ -61,6 +61,7 @@ endif()
 # results in benchmark/results/tpch-coverage.md). libduckdb comes with creekdb's duckdb extension.
 add_executable(tpch_check tpch_check.cpp)
 target_link_libraries(tpch_check PRIVATE creekdb ${CREEKDB_DUCKDB_LIBRARY})
+target_include_directories(tpch_check SYSTEM PRIVATE ${CREEKDB_DUCKDB_INCLUDE_DIR})
 
 # BM-08: recall against throughput on an ANN dataset; BM-06: COPY FROM rows per second and peak memory;
 # BM-40: agent workload replay, batch scheduling on and off.

@@ -26,4 +26,9 @@ target_sources(creekdb PRIVATE
 # PUBLIC: the conda linker does not search rpaths, so executables have to name them as well.
 # Not CUDA::cuda_driver: libcuda.so.1 comes with the NVIDIA driver and is loaded at run time, see
 # src/common/cuda_driver.h (AP-26).
-target_link_libraries(creekdb PUBLIC $<BUILD_INTERFACE:CUDA::nvrtc>)
+if(CREEKDB_STATIC_DEPS)
+    # NVRTC as static libraries: the compiler, its built-in headers and the PTX compiler it makes cubins with.
+    target_link_libraries(creekdb PRIVATE CUDA::nvrtc_static CUDA::nvrtc_builtins_static CUDA::nvptxcompiler_static)
+else()
+    target_link_libraries(creekdb PUBLIC $<BUILD_INTERFACE:CUDA::nvrtc>)
+endif()

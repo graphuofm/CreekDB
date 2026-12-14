@@ -11,16 +11,29 @@
 # CUDA_ARCH=70-virtual PTX only, which the driver compiles at load (exercises the sm_70 code paths
 # here). CREEKDB_BUILD_DIR puts a build with other architectures in its own directory:
 #   CUDA_ARCH=release CREEKDB_BUILD_DIR=build/all scripts/build.sh creekdb
+#
+# CREEKDB_STATIC_DEPS=<prefix of scripts/build_static_deps.sh> builds the self-contained library
+# (-DCREEKDB_STATIC_DEPS=ON) with the env creekdb-cu129 in build/static; see docs/install.md.
 set -euo pipefail
 ROOT=$(git rev-parse --show-toplevel)
-ENV_NAME=${CREEKDB_ENV:-creekdb}
+STATIC_PREFIX=${CREEKDB_STATIC_DEPS:-}
+if [ -n "$STATIC_PREFIX" ]; then
+    ENV_NAME=${CREEKDB_ENV:-creekdb-cu129}
+else
+    ENV_NAME=${CREEKDB_ENV:-creekdb}
+fi
 ENV=${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/$ENV_NAME
 export PATH=$ENV/bin:$PATH
 # Lets checkouts in different directories (agent worktrees) share ccache entries.
 export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$(dirname "$ROOT")} CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=30G
 BUILD=$ROOT/build/release
 EXTRA_CMAKE_ARGS=()
-if [ "$ENV_NAME" != creekdb ]; then
+PREFIX_PATH=$ENV
+if [ -n "$STATIC_PREFIX" ]; then
+    BUILD=$ROOT/build/static
+    PREFIX_PATH="$STATIC_PREFIX;$ENV"
+    EXTRA_CMAKE_ARGS+=(-DCREEKDB_STATIC_DEPS=ON)
+elif [ "$ENV_NAME" != creekdb ]; then
     BUILD=$ROOT/build/$ENV_NAME
     EXTRA_CMAKE_ARGS+=("-DPython_EXECUTABLE=$ENV/bin/python")
 fi
@@ -30,6 +43,14 @@ fi
 # Development builds target this machine's GPU only (RTX A5000, sm_86); without this script, or with
 # CUDA_ARCH=release, the project default (CMakeLists.txt) is sm_70 to sm_90 plus compute_90 PTX.
 ARCH=${CUDA_ARCH:-86}
+# A static build directory keeps the libcudf it found at its first configure (cudf_DIR & co. are cached):
+# another prefix needs another directory.
+if [ -n "$STATIC_PREFIX" ] && [ -f "$BUILD/CMakeCache.txt" ] &&
+    [ "$(sed -n 's/^CMAKE_PREFIX_PATH:[A-Z]*=//p' "$BUILD/CMakeCache.txt")" != "$PREFIX_PATH" ]; then
+    echo "build.sh: $BUILD was configured with another CMAKE_PREFIX_PATH than $PREFIX_PATH" \
+        "(CREEKDB_STATIC_DEPS); remove it or set CREEKDB_BUILD_DIR" >&2
+    exit 1
+fi
 if [ -f "$BUILD/CMakeCache.txt" ] &&
     ! grep -qE "^CMAKE_CUDA_ARCHITECTURES:[A-Z]+=$ARCH\$" "$BUILD/CMakeCache.txt"; then
     cmake -B "$BUILD" "-DCMAKE_CUDA_ARCHITECTURES=$ARCH" >/dev/null
@@ -38,7 +59,7 @@ fi
 if [ ! -f "$BUILD/build.ninja" ]; then
     cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         "-DCMAKE_CUDA_ARCHITECTURES=$ARCH" \
-        -DCMAKE_PREFIX_PATH="$ENV" \
+        -DCMAKE_PREFIX_PATH="$PREFIX_PATH" \
         -DCMAKE_C_COMPILER="$ENV/bin/x86_64-conda-linux-gnu-gcc" \
         -DCMAKE_CXX_COMPILER="$ENV/bin/x86_64-conda-linux-gnu-g++" \
         -DCMAKE_CUDA_COMPILER="$ENV/bin/nvcc" \

@@ -83,6 +83,15 @@ creek_package_servers() {
     return 0
 }
 
+# Whether the engine $1 (lib/libcreekdb.so of a release tree, or a build directory's libcreekdb.so) is the
+# self-contained one (make_release.sh --static, CREEKDB_STATIC_DEPS): libcudf, the CUDA runtime and
+# libstdc++ are inside it, so it needs no RAPIDS directory and no LD_LIBRARY_PATH.
+creek_engine_self_contained() {
+    local dir
+    dir=$(dirname "$1")
+    [ -e "$dir/self-contained" ] || grep -qsiE '^CREEKDB_STATIC_DEPS:BOOL=(ON|1|TRUE|YES|Y)$' "$dir/CMakeCache.txt"
+}
+
 # The directory with libcudf.so the engine is to use, or nothing: $CREEK_RAPIDS_LIB if set, else the
 # server's own lib directory when it holds RAPIDS (a conda env with both), else the active conda env's.
 creek_rapids_dir() {

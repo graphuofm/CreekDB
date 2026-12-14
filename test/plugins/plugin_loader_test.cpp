@@ -206,9 +206,13 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
         return "loaded";
     };
     const std::string index = refused("vector index");
+#ifdef CREEKDB_SELF_CONTAINED // refused before the version is looked at (SelfContainedOpensNoRapidsPlugin)
+    EXPECT_NE(index.find("self-contained"), std::string::npos) << index;
+#else
     EXPECT_NE(index.find("libcreekdb_cuvs.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
         std::string::npos) << index;
     EXPECT_NE(index.find("Install the plug-in of the same release"), std::string::npos) << index;
+#endif
     EXPECT_FALSE(mapped("libcuvs"));
     const std::string load = q("LOAD duckdb;");
     EXPECT_NE(load.find("libcreekdb_duckdb.so was built for CreekDB 0.0.0-other, this is " CREEKDB_VERSION),
@@ -217,10 +221,33 @@ TEST_F(PluginLoaderTest, PluginOfAnotherReleaseIsRefused) {
     setenv("CREEKDB_PLUGIN_PATH", ".", 1);
     const std::string relative = refused("vector index");
     EXPECT_NE(relative.find("vector index: needs the cuVS plug-in"), std::string::npos) << relative;
+#ifndef CREEKDB_SELF_CONTAINED
     EXPECT_NE(relative.find("(no directory)"), std::string::npos) << relative;
+#endif
     const std::string relativeLoad = q("LOAD sqlite;");
     EXPECT_NE(relativeLoad.find("(no directory)"), std::string::npos) << relativeLoad;
     EXPECT_EQ(q("MATCH (n:N) RETURN count(*);"), "10");
 }
+
+#ifdef CREEKDB_SELF_CONTAINED
+// slim: the self-contained engine opens no RAPIDS plug-in, not even one found next to it (left there by an earlier
+// conda install): it would map a second libstdc++ and shared librmm / libcudf / cudart. Vector indexes stay exact.
+TEST_F(PluginLoaderTest, SelfContainedOpensNoRapidsPlugin) {
+    setenv("CREEKDB_PLUGIN_PATH", CREEKDB_MISMATCH_PLUGIN_DIR, 1); // holds a libcreekdb_cuvs.so
+    open();
+    graph();
+    EXPECT_FALSE(plugins::available("cuvs"));
+    EXPECT_FALSE(plugins::available("cugraph"));
+    EXPECT_FALSE(mapped("libcreekdb_cuvs"));
+    try {
+        plugins::cuvs("vector index");
+        FAIL() << "loaded";
+    } catch (const std::exception& e) {
+        EXPECT_NE(std::string(e.what()).find("self-contained CreekDB build does not load"), std::string::npos)
+            << e.what();
+    }
+    EXPECT_EQ(q("MATCH (n:N) RETURN count(*);"), "10");
+}
+#endif
 
 } // namespace

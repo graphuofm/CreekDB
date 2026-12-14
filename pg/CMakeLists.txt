@@ -106,6 +106,10 @@ add_test(NAME creek_pg.try_layout
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_pg_try_layout_test.sh" "${PG_bindir}" "${CMAKE_BINARY_DIR}")
 set_tests_properties(creek_pg.try_layout PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS creek_pg
     RESOURCE_LOCK gpu_creek_pg)
+# install.sh over an earlier install (no PostgreSQL, no GPU: stand-ins in a temporary directory).
+add_test(NAME creek_pg.install_upgrade
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_install_upgrade_test.sh")
+set_tests_properties(creek_pg.install_upgrade PROPERTIES TIMEOUT 120 LABELS creek_pg)
 add_test(NAME creek_pg.memory
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/creek_pg_memory_test.sh" "${PG_bindir}" "${CMAKE_BINARY_DIR}")
 set_tests_properties(creek_pg.memory PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS creek_pg

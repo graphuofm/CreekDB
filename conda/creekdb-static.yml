@@ -1,0 +1,41 @@
+# Build environment of the self-contained release (CREEKDB_STATIC_DEPS=ON, docs/install.md):
+#   conda env create -f conda/creekdb-static.yml        (or: mamba env create -f ...)
+# No RAPIDS packages: scripts/build_static_deps.sh builds libcudf, RMM, kvikio, rapids-logger and the
+# rest from source as static libraries, and libcreekdb links them, the CUDA runtime and NVRTC
+# statically. CUDA 12.9, not 13: CUDA 13 dropped Volta (sm_70), and 12.9 is the last 12.x with
+# machine code for Blackwell (sm_100, sm_120). scripts/build.sh uses the env `creekdb` as before.
+name: creekdb-cu129
+channels:
+  - conda-forge
+dependencies:
+  # CUDA 12.9: compiler, runtime, NVRTC and nvJitLink as static libraries (libcudf's JIT links both),
+  # the driver stub for linking (libcuda.so.1 itself comes with the driver), cuFile headers (kvikio
+  # opens libcufile at run time if it is there).
+  - cuda-version=12.9
+  - cuda-nvcc=12.9
+  - cuda-cudart-dev=12.9
+  - cuda-cudart-static=12.9
+  - cuda-nvrtc-dev=12.9
+  - cuda-nvrtc-static=12.9
+  - libnvjitlink-dev=12.9
+  - libnvjitlink-static=12.9
+  - cuda-driver-dev=12.9
+  - cuda-profiler-api=12.9
+  - cuda-cuobjdump=12.9
+  - cuda-nvprune=12.9
+  - libcufile-dev
+  # Host compilers and build tools (same compilers as conda/environment.yml).
+  - gcc_linux-64=13.4
+  - gxx_linux-64=13.4
+  - cmake=4.4
+  - ninja=1.13
+  - ccache=4.14
+  - git
+  - gtest=1.18
+  - gmock=1.18
+  # The connector plug-ins and the shell, as in conda/environment.yml (not part of the release tarball).
+  - libcurl=8.23
+  - libsqlite=3.54
+  - libduckdb-devel=1.2
+  - libpq=16
+  - libedit=3.1

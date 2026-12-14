@@ -1,0 +1,19 @@
+/* Exports of the self-contained libcreekdb (CREEKDB_STATIC_DEPS, top-level CMakeLists.txt): the C API and
+   CreekDB's own C++ symbols (the C++ API, and what the shell, the tests and the connector plug-ins of the same
+   build call). Nothing of std::, thrust, cudf, rmm or CUDA: libcreekdb carries its own copies of them, and a
+   library loaded later into the global scope must not bind to those. */
+{
+  global:
+    creekdb_*;
+    extern "C++" {
+      creekdb::*;
+      /* Globs cannot hold a space and quoted names are not globs: '?' stands for the space. */
+      typeinfo?for?creekdb::*;
+      typeinfo?name?for?creekdb::*;
+      vtable?for?creekdb::*;
+      VTT?for?creekdb::*;
+      guard?variable?for?creekdb::*;
+    };
+  local:
+    *;
+};

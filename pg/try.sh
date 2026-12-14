@@ -74,8 +74,14 @@ if [ ! -e "$ENGINE" ]; then
     [ -e "$ENGINE" ] || { echo "try.sh: no $ENGINE" >&2; exit 1; }
     ENGINE_SETTING="creek.engine_library = '$ENGINE'"
     BUILD_ENV=${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/creekdb
-    [ -e "$BUILD_ENV/lib/libcudf.so" ] || { echo "try.sh: no $BUILD_ENV/lib/libcudf.so (the build's conda env)" >&2; exit 1; }
-    RAPIDS=$(readlink -f "$BUILD_ENV/lib")
+    if creek_engine_self_contained "$ENGINE"; then
+        RAPIDS=
+    else
+        [ -e "$BUILD_ENV/lib/libcudf.so" ] || { echo "try.sh: no $BUILD_ENV/lib/libcudf.so (the build's conda env)" >&2; exit 1; }
+        RAPIDS=$(readlink -f "$BUILD_ENV/lib")
+    fi
+elif creek_engine_self_contained "$ENGINE"; then
+    RAPIDS= # the self-contained engine: nothing to find
 else
     RAPIDS=$(creek_rapids_dir "$PGBIN")
     if [ -z "$RAPIDS" ]; then

@@ -34,6 +34,10 @@ function(creekdb_extension_plugin name)
     creekdb_build_tree_rpath(${target})
 endfunction()
 creekdb_extension_plugin(duckdb SOURCES duckdb/duckdb_extension.cpp LIBRARIES ${CREEKDB_DUCKDB_LIBRARY})
+# duckdb.h is in the conda env's include directory, which libcudf's include path brings along in the default
+# build; the self-contained build's libcudf is elsewhere (CREEKDB_STATIC_DEPS).
+find_path(CREEKDB_DUCKDB_INCLUDE_DIR duckdb.h REQUIRED)
+target_include_directories(creekdb_duckdb SYSTEM PRIVATE ${CREEKDB_DUCKDB_INCLUDE_DIR})
 creekdb_extension_plugin(sqlite SOURCES sqlite/sqlite_extension.cpp LIBRARIES SQLite::SQLite3)
 creekdb_extension_plugin(postgres SOURCES postgres/postgres_extension.cpp LIBRARIES PostgreSQL::PostgreSQL)
 creekdb_extension_plugin(httpfs SOURCES httpfs/httpfs_extension.cpp LIBRARIES CURL::libcurl)

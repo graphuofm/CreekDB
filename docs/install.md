@@ -5,18 +5,45 @@ The release at `<release-url>` has everything needed to run CreekDB without a co
 | File | What it is |
 |---|---|
 | `creek-0.1.0-linux-x86_64.tar.gz` | creek for PostgreSQL 14 to 18: the extension (a `creek.so` for each version), the engine `libcreekdb` and its plug-ins, `try.sh`, `install.sh`, `cookbook.sql`, and `environment.yml` for the libraries they need |
+| `creek-0.1.0-linux-x86_64-static.tar.gz` | the same for PostgreSQL 14 to 18 without conda: an engine with libcudf, the CUDA runtime and NVRTC inside, plus the `creekdb` shell; see "Self-contained" below |
 | `creekdb-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl` | the engine for Python 3.12 |
 | `creekdb_connectors-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl` | optional: the engine's connectors (`LOAD duckdb`, `sqlite`, `postgres`, `httpfs`, `llm`) |
 | `SHA256SUMS` | checksums of the files above |
 
 All of them need Linux on x86-64 and an NVIDIA GPU of architecture sm_70 (Volta) or newer with a driver
 for CUDA 12 (version 525 or newer): V100, T4, A10, A100, L4, H100 and newer. The code is built for
-sm_70, 75, 80, 86, 89 and 90, plus PTX that newer GPUs compile when the library loads.
+sm_70, 75, 80, 86, 89 and 90, plus PTX that newer GPUs compile when the library loads (the self-contained
+tarball: sm_70 to sm_120, see below).
 [`platforms.md`](platforms.md) has the details. To check the machine:
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv
 ```
+
+## Self-contained: no conda
+
+`creek-0.1.0-linux-x86_64-static.tar.gz` (638 MB to download, 1.03 GB unpacked; 520 MB and 860 MB built with `--prune`, below) needs nothing but
+the NVIDIA driver (CUDA 12, version 525 or newer), glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9
+and newer; not RHEL 8) and `libgcc_s.so.1`, which every Linux system has. `lib/libcreekdb.so` holds
+libcudf, RMM, kvikio, nvCOMP, the CUDA runtime, NVRTC and its own libstdc++. It exports only CreekDB's
+own symbols (the C API and `creekdb::`), none of theirs, so it also loads into a PostgreSQL that has the
+system's older libstdc++ and OpenSSL loaded: no `LD_LIBRARY_PATH`, no `--rapids`. It has machine code
+for sm_70, 75, 80, 86, 90, 100 and 120 (Volta to Blackwell) and PTX of compute_120; see
+[`platforms.md`](platforms.md). The one thing missing is CAGRA, the approximate vector index for large
+tables, which needs cuVS: vector indexes are exact at every size here, and the engine opens no cuVS
+plug-in even if one is in its directory (`install.sh` removes those an earlier install left). The
+shell `bin/creekdb` has no line editing or history (libedit is not part of the system).
+
+```bash
+curl -LO <release-url>/creek-0.1.0-linux-x86_64-static.tar.gz
+tar -xzf creek-0.1.0-linux-x86_64-static.tar.gz
+cd creek-0.1.0-linux-x86_64-static
+bin/creekdb                                  # the shell: an in-memory database
+./try.sh < cookbook.sql                      # with a PostgreSQL 18 on PATH (or PGBIN=its bin directory)
+sudo ./install.sh --pg-bin /usr/lib/postgresql/16/bin   # into a server you have, PostgreSQL 14 to 18
+```
+
+`try.sh` and `install.sh` work as described below, without the conda environment.
 
 ## creek: try it
 
@@ -183,4 +210,12 @@ default command is `try.sh`.
 ## Building it yourself
 
 The README's "Try it" section and [`getting-started.md`](getting-started.md) build from source.
-`scripts/make_release.sh <outdir>` makes the files above.
+`scripts/make_release.sh <outdir>` makes the files above; `scripts/make_release.sh --static <outdir>` the
+self-contained tarball. That one needs the conda env of `conda/creekdb-static.yml` (CUDA 12.9 with static
+runtime, NVRTC and nvJitLink; no RAPIDS) and first builds libcudf 26.10.02 and its dependencies from
+source as static libraries with `scripts/build_static_deps.sh` (into `~/creekdb-static-deps`: 1.5 GB
+installed plus a 3 GB build tree; 2 h 40 min with 6 jobs on a shared 32-core machine).
+`--static --prune 70,80,90,100,120,ptx120` keeps only that device code (one machine code per major
+version), by `nvprune` and a second link, without building anything again. A development
+build against them: `CREEKDB_STATIC_DEPS=$(scripts/build_static_deps.sh --prefix) scripts/build.sh`
+(build directory `build/static`).
