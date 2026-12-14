@@ -6,7 +6,8 @@
 #   ./try.sh                         in an unpacked release tarball (docs/install.md): that tree
 #
 # Env: PGBIN        directory of initdb, pg_ctl, psql and postgres of PostgreSQL 14 to 18 (default: in a
-#                   release tree the PostgreSQL on PATH, in a checkout the conda env creekdb-pg)
+#                   release tree the PostgreSQL on PATH, else the newest of /usr/lib/postgresql/<N>/bin
+#                   (Debian, Ubuntu) and /usr/pgsql-<N>/bin (PGDG); in a checkout the conda env creekdb-pg)
 #      CREEK_GPU_MB GPU memory the creek worker may use, in MiB (default 1024)
 #
 # The server listens on a unix socket inside its own temporary directory only: no TCP port, and no
@@ -16,15 +17,45 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/creek_env.sh"
+if [ "$(id -u)" = 0 ]; then
+    echo "try.sh: run me as an ordinary user, not as root (PostgreSQL refuses to run as root); nothing is installed" >&2
+    exit 1
+fi
 CONDA_PG=${CREEKDB_CONDA_ROOT:-$HOME/miniforge3}/envs/creekdb-pg/bin
+# Without PGBIN: initdb on PATH if its PostgreSQL is 14 to 18, else the newest PostgreSQL 14 to 18
+# of the distribution or PGDG packages (not on PATH), else the conda env creekdb-pg.
+find_pgbin() {
+    local found d m
+    if command -v initdb >/dev/null 2>&1; then
+        d=$(dirname "$(command -v initdb)")
+        m=$(creek_pg_major "$d" 2>/dev/null || true)
+        if creek_pg_supported "$m"; then
+            echo "$d"
+            return
+        fi
+        echo "try.sh: the PostgreSQL on PATH ($d) is $("$d/postgres" --version 2>/dev/null || echo "without postgres");" \
+            "creek needs 14 to 18, so looking in /usr/lib/postgresql/*/bin and /usr/pgsql-*/bin" >&2
+    fi
+    found=$(creek_supported_servers | tail -n 1)
+    if [ -n "$found" ]; then
+        echo "try.sh: found PostgreSQL ${found%% *} in ${found#* } (the newest installed; PGBIN=<bin directory> picks another)" >&2
+        echo "${found#* }"
+    elif [ -x "$CONDA_PG/initdb" ]; then
+        echo "$CONDA_PG"
+    else
+        creek_no_postgres_help try.sh
+        echo "Or set PGBIN to its bin directory (the one with initdb and postgres)." >&2
+        return 1
+    fi
+}
 if [ -f "$HERE/pg/share/extension/creek.control" ]; then
     # A release tree: pg/<major>/lib/creek.so for each PostgreSQL version, libcreekdb and its plug-ins in lib.
     BUILD=${1:-$HERE}
-    PGBIN=${PGBIN:-$(dirname "$(command -v initdb 2>/dev/null || echo "$CONDA_PG/initdb")")}
+    [ -n "${PGBIN:-}" ] || PGBIN=$(find_pgbin) || exit 1
 else
     BUILD=${1:-$HERE/../build/release}
     PGBIN=${PGBIN:-$CONDA_PG}
-    [ -x "$PGBIN/initdb" ] || PGBIN=$(dirname "$(command -v initdb 2>/dev/null || echo "$CONDA_PG/initdb")")
+    [ -x "$PGBIN/initdb" ] || PGBIN=$(find_pgbin) || exit 1
 fi
 GPU_MB=${CREEK_GPU_MB:-1024}
 
@@ -40,6 +71,7 @@ case $MAJOR in
 1[4-9] | [2-9][0-9]) ;;
 *) echo "try.sh: creek needs PostgreSQL 14 or newer; $PGBIN/postgres is $("$PGBIN/postgres" --version)" >&2; exit 1 ;;
 esac
+echo "try.sh: using $("$PGBIN/postgres" --version) in $PGBIN" >&2
 # creek.so for this version: pg/<major>/lib; in a build directory pg/lib holds the one for
 # CREEKDB_PG_CONFIG (PostgreSQL refuses to start with a creek.so of another version, and says so).
 LIBDIR=$BUILD/pg/$MAJOR/lib
@@ -55,7 +87,7 @@ if [ ! -f "$LIBDIR/creek.so" ]; then
     LIBDIR=$BUILD/pg/lib
 fi
 [ -f "$BUILD/pg/share/extension/creek.control" ] ||
-    { echo "try.sh: no $BUILD/pg/share/extension/creek.control; build creek first (see README.md, \"Try it\")" >&2; exit 1; }
+    { echo "try.sh: no $BUILD/pg/share/extension/creek.control; build creek first (see README.md, \"Build from source\")" >&2; exit 1; }
 if [ "$MAJOR" -lt 18 ]; then
     creek_pg_dirs "$REALBIN" || {
         echo "try.sh: cannot tell where $PGBIN/postgres keeps its libraries and share files (or its pg_config is of another version)" >&2
@@ -93,6 +125,7 @@ else
     fi
 fi
 SERVER_LIBPATH=$(creek_server_libpath "$REALBIN" "$RAPIDS")
+creek_report_gpu try.sh || exit 1
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/creek_try.XXXXXX")
 STARTED=0

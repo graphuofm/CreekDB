@@ -43,7 +43,7 @@ release variants (`scripts/make_release.sh --static`, and with `--prune 70,80,90
 | Machine code for | PTX | libcreekdb.so | tarball | GPUs that lose their own machine code |
 |---|---|---|---|---|
 | 70, 75, 80, 86, 90, 100, 120 (the default) | 120 | 1,023 MB | 638 MB | none (Ada runs sm_86) |
-| 70, 80, 90, 100, 120 (one per major version, `--prune`) | 120 | 856 MB | 520 MB | sm_75 (T4) runs the sm_70 code, sm_86 / sm_89 the sm_80 code |
+| 70, 80, 90, 100, 120 (one per major version, `--prune`; the published tarball) | 120 | 856 MB | 520 MB | sm_75 (T4) runs the sm_70 code, sm_86 / sm_89 the sm_80 code |
 
 Other sets, measured the same way (`nvprune` of the objects and archives, then linking again) before the
 library's exports were cut down, so a few MB larger than they would be now; MiB of the stripped library, of

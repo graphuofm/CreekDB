@@ -696,7 +696,8 @@ std::string noGpuMessage(cudaError_t error, const char* visibleDevices) {
                     : "No CUDA device was found on this machine.";
         break;
     case cudaErrorInsufficientDriver:
-        cause = "The NVIDIA driver is missing or too old for CUDA 12 (libcuda.so.1 could not be used).";
+        cause = "The NVIDIA driver is missing or too old: CreekDB needs driver 525 or newer (CUDA 12). "
+                "nvidia-smi prints the installed version; install or update the driver of your Linux distribution.";
         break;
     default:
         cause = std::string("CUDA cannot use the GPU: ") + cudaGetErrorName(error) + " (" +

@@ -5,9 +5,10 @@
 #   ./install.sh [--pg-bin DIR | --pg-config FILE] [--rapids DIR] [--pg-user NAME]
 #   ./install.sh --uninstall [--pg-bin DIR | --pg-config FILE]
 #
-#   --pg-bin DIR     the server's bin directory (the one with `postgres`); default: `postgres` on PATH,
-#                    else the only one of /usr/lib/postgresql/*/bin, /usr/pgsql-*/bin (when the
-#                    `postgres` on PATH is a conda env's and such packages exist, name one)
+#   --pg-bin DIR     the server's bin directory (the one with `postgres`); default: of `postgres` on
+#                    PATH, /usr/lib/postgresql/*/bin and /usr/pgsql-*/bin, the only one, else the only
+#                    one running, if it is 14 to 18 (with --uninstall: the only one that has creek;
+#                    a conda env's on PATH and such packages beside it: name one)
 #   --pg-config FILE that server's pg_config
 #   --rapids DIR     the lib directory with libcudf.so & co. (the conda env of environment.yml);
 #                    default: the server's own lib if it has them, else $CONDA_PREFIX/lib. Not used by
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
     --rapids) RAPIDS_ARG=${2:?--rapids needs a directory}; shift ;;
     --pg-user) PGUSER_ARG=${2:?--pg-user needs a name}; shift ;;
     --uninstall) UNINSTALL=1 ;;
-    -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (--help)" ;;
     esac
     shift
@@ -56,23 +57,88 @@ if [ -n "$PGCONFIG" ]; then
 elif [ -z "$BIN" ]; then
     mapfile -t PACKAGES < <(creek_package_servers)
     ONPATH=$(command -v postgres || true)
-    if [ -n "$ONPATH" ]; then
+    ONPATH_MAJOR=
+    [ -z "$ONPATH" ] || ONPATH_MAJOR=$(creek_pg_major "$(dirname "$ONPATH")" 2>/dev/null || true)
+    # Every server found, of any version: "<major> <bin directory>" (the one on PATH first).
+    ALL=()
+    [ -z "$ONPATH" ] || ALL+=("${ONPATH_MAJOR:-?} $(dirname "$ONPATH")")
+    while read -r line; do
+        [ -n "$line" ] || continue
+        [ -n "$ONPATH" ] && [ "$(readlink -f "${line#* }/postgres")" = "$(readlink -f "$ONPATH")" ] && continue
+        ALL+=("$line")
+    done < <(creek_found_servers)
+    # The list for a message: one line for each server, $1 says what to show for each.
+    server_list() {
+        local f out=
+        for f in "${ALL[@]}"; do
+            out="$out
+  --pg-bin ${f#* }    PostgreSQL ${f%% *}$("$1" "$f")"
+        done
+        echo "$out"
+    }
+    running_note() { if creek_server_running "${1#* }" "${1%% *}" "${PGUSER_ARG:-postgres}"; then echo ", running"; else echo ", not running"; fi; }
+    creek_note() { if has_creek "${1#* }"; then echo ", has creek"; else echo ", no creek"; fi; }
+    has_creek() { (creek_pg_dirs "$(dirname "$(readlink -f "$1/postgres")")" && [ -e "$CREEK_PG_LIBDIR/creek.so" ]); }
+    if [ "$UNINSTALL" = 1 ]; then
+        # Only from a server that has creek: never guess among others (one may still preload it).
+        WITH=()
+        for f in "${ALL[@]}"; do has_creek "${f#* }" && WITH+=("$f"); done
+        [ ${#ALL[@]} -gt 0 ] || die "no PostgreSQL found; name the one to remove creek from with --pg-bin DIR"
+        [ ${#WITH[@]} -gt 0 ] || { echo "install.sh: creek is not installed in any PostgreSQL found; nothing removed:$(server_list creek_note)"; exit 0; }
+        [ ${#WITH[@]} -eq 1 ] || die "creek is installed in more than one PostgreSQL; name the one to remove it from:$(server_list creek_note)"
+        BIN=${WITH[0]#* }
+        echo "install.sh: removing creek from PostgreSQL ${WITH[0]%% *} in $BIN (the only one that has it)"
+    elif [ -n "$ONPATH" ] && [ -d "$(dirname "$(readlink -f "$ONPATH")")/../conda-meta" ]; then
         BIN=$(dirname "$ONPATH")
-        if [ -d "$(dirname "$(readlink -f "$ONPATH")")/../conda-meta" ]; then
-            # Most likely the PostgreSQL 18 of creek's own conda env, activated for RAPIDS.
-            [ ${#PACKAGES[@]} -eq 0 ] ||
-                die "the postgres on PATH is a conda env's ($ONPATH); name the server to install into with --pg-bin: ${PACKAGES[*]}"
-            echo "install.sh: installing into the PostgreSQL of conda env $(cd "$BIN/.." && pwd) (the postgres on PATH)"
-        fi
+        # Most likely the PostgreSQL 18 of creek's own conda env, activated for RAPIDS.
+        [ ${#PACKAGES[@]} -eq 0 ] ||
+            die "the postgres on PATH is a conda env's ($ONPATH); name the server to install into with --pg-bin: ${PACKAGES[*]}"
+        echo "install.sh: installing into the PostgreSQL of conda env $(cd "$BIN/.." && pwd) (the postgres on PATH)"
+    elif [ -n "$ONPATH" ] && creek_pg_supported "$ONPATH_MAJOR" && [ ${#ALL[@]} -eq 1 ]; then
+        BIN=$(dirname "$ONPATH")
+        echo "install.sh: installing into PostgreSQL $ONPATH_MAJOR, $ONPATH (the postgres on PATH; --pg-bin picks another)"
     else
-        [ ${#PACKAGES[@]} -gt 0 ] || die "no PostgreSQL found; name it with --pg-bin DIR (the directory of postgres)"
-        [ ${#PACKAGES[@]} -eq 1 ] || die "several PostgreSQL installations; name one with --pg-bin: ${PACKAGES[*]}"
-        BIN=${PACKAGES[0]}
+        # The only server installed, else the only one running: of any version, so that a running
+        # server creek cannot serve is never passed over for an idle one.
+        if [ -n "$ONPATH" ] && ! creek_pg_supported "$ONPATH_MAJOR"; then
+            echo "install.sh: the postgres on PATH ($ONPATH) is PostgreSQL ${ONPATH_MAJOR:-?}; creek needs 14 to 18, so looking in /usr/lib/postgresql/*/bin and /usr/pgsql-*/bin too"
+        fi
+        if [ ${#ALL[@]} -eq 0 ]; then
+            creek_no_postgres_help install.sh
+            echo "Or name it with --pg-bin DIR (the directory of postgres)." >&2
+            exit 1
+        fi
+        if [ ${#ALL[@]} -eq 1 ]; then
+            CHOSEN=${ALL[0]} WHY="the only one installed" WHICH="the only PostgreSQL installed"
+        else
+            RUNNING=()
+            for f in "${ALL[@]}"; do
+                creek_server_running "${f#* }" "${f%% *}" "${PGUSER_ARG:-postgres}" && RUNNING+=("$f")
+            done
+            [ ${#RUNNING[@]} -eq 1 ] ||
+                die "several PostgreSQL installations and $([ ${#RUNNING[@]} -eq 0 ] && echo none || echo more than one) of them running; name the one to install into:$(server_list running_note)"
+            CHOSEN=${RUNNING[0]} WHY="the one running" WHICH="the PostgreSQL running"
+        fi
+        if ! creek_pg_supported "${CHOSEN%% *}"; then
+            echo "install.sh: $WHICH is ${CHOSEN%% *} (${CHOSEN#* }); creek needs 14 to 18, so it is not installed there." >&2
+            if [ -n "$(creek_supported_servers)" ] || { [ -n "$ONPATH" ] && creek_pg_supported "$ONPATH_MAJOR"; }; then
+                echo "Name another server with --pg-bin:$(server_list running_note)" >&2
+            else
+                creek_install_postgres_commands >&2
+            fi
+            exit 1
+        fi
+        BIN=${CHOSEN#* }
+        echo "install.sh: found PostgreSQL ${CHOSEN%% *} in $BIN ($WHY; --pg-bin picks another)"
     fi
 fi
 [ -x "$BIN/postgres" ] || die "no $BIN/postgres"
+# Only a warning here: the files can go onto a machine without a usable GPU.
+[ "$UNINSTALL" = 1 ] || creek_report_gpu install.sh warn
 BIN=$(dirname "$(readlink -f "$BIN/postgres")")
 MAJOR=$(creek_pg_major "$BIN")
+[ "$UNINSTALL" = 1 ] || [ -f "$HERE/pg/$MAJOR/lib/creek.so" ] ||
+    die "$BIN/postgres is $("$BIN/postgres" --version); this release has creek for PostgreSQL $(cd "$HERE/pg" && ls -d [0-9]* | tr '\n' ' ')"
 rc=0
 creek_pg_dirs "$BIN" "$PGCONFIG" || rc=$?
 [ "$rc" != 2 ] || die "${PGCONFIG:-$BIN/pg_config} is of another version than $BIN/postgres ($("$BIN/postgres" --version))"
@@ -80,8 +146,10 @@ creek_pg_dirs "$BIN" "$PGCONFIG" || rc=$?
 LIBDIR=$CREEK_PG_LIBDIR
 EXTDIR=$CREEK_PG_SHAREDIR/extension
 ENGINE_DIR=$LIBDIR/creekdb
-[ "$UNINSTALL" = 1 ] || [ -f "$HERE/pg/$MAJOR/lib/creek.so" ] ||
-    die "$BIN/postgres is $("$BIN/postgres" --version); this release has creek for PostgreSQL $(cd "$HERE/pg" && ls -d [0-9]* | tr '\n' ' ')"
+if [ "$UNINSTALL" = 1 ] && [ ! -e "$LIBDIR/creek.so" ] && [ ! -e "$EXTDIR/creek.control" ] && [ ! -d "$ENGINE_DIR" ]; then
+    echo "install.sh: creek is not installed in PostgreSQL $MAJOR ($BIN); nothing removed"
+    exit 0
+fi
 
 if [ ! -w "$LIBDIR" ] || [ ! -w "$EXTDIR" ]; then
     if [ -n "$PGCONFIG" ]; then CMD=(sudo "$0" --pg-config "$PGCONFIG"); else CMD=(sudo "$0" --pg-bin "$BIN"); fi

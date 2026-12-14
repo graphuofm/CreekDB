@@ -334,7 +334,9 @@ creek_require_worker(void)
 	if (creek_shared == NULL)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 						errmsg("creek: the creek worker is not running"),
-						errhint("Add creek to shared_preload_libraries and restart the server.")));
+						errhint("Add creek to shared_preload_libraries in postgresql.conf "
+								 "(shared_preload_libraries = 'creek', keeping any libraries listed there) "
+								 "and restart the server.")));
 	SpinLockAcquire(&creek_shared->mutex);
 	pid = creek_shared->worker_pid;
 	dboid = creek_shared->worker_dboid;

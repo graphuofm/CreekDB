@@ -262,20 +262,50 @@ cp "$ROOT/pg/try.sh" "$ROOT/pg/install.sh" "$ROOT/pg/creek_env.sh" "$ROOT/pg/coo
 PGVERS=$(cd "$STAGE/pg" && ls -d [0-9]* | sort -n | paste -sd ' ' | sed 's/ /, /g')
 if [ "$STATIC" = 1 ]; then
     cat >"$STAGE/README.md" <<README
-# creek $VERSION for PostgreSQL $PGVERS and the CreekDB shell, prebuilt and self-contained
+# creek $VERSION: graph queries on an NVIDIA GPU, over your PostgreSQL tables
 
-Linux x86-64 with glibc ${GLIBC#GLIBC_} or newer, an NVIDIA GPU of architecture sm_70 or newer (built
-for: $ARCH) and an NVIDIA driver for CUDA 12 (525 or newer). Nothing else but libgcc_s.so.1, which
-every Linux has: libcudf, RMM, the CUDA runtime, NVRTC and libstdc++ are inside lib/libcreekdb.so. No conda.
+## You need
 
-    bin/creekdb                             # the shell, an in-memory database (no line editing or history)
-    ./try.sh                                # a private PostgreSQL server (initdb, pg_ctl, psql on PATH
-                                            # or PGBIN) with a sample graph, then psql
-    ./try.sh < cookbook.sql                 # or: run the cookbook statements
-    ./install.sh                            # into a PostgreSQL ($PGVERS) you already have
+- Linux on x86-64 with glibc ${GLIBC#GLIBC_} or newer (Ubuntu 22.04, Debian 12, RHEL 9 and newer)
+- an NVIDIA GPU, Volta (sm_70) or newer, with the NVIDIA driver 525 or newer (\`nvidia-smi\` shows it)
+- PostgreSQL $PGVERS (\`sudo apt install postgresql\` on Debian and Ubuntu; PGDG on RHEL)
 
-Vector indexes are exact at every size here: CAGRA, the approximate index for large tables, needs cuVS.
-docs/install.md in the repository has the details:
+Nothing else: no conda, no CUDA toolkit. libcudf, the CUDA runtime and libstdc++ are inside lib/libcreekdb.so.
+
+## Three steps
+
+1. Try it. A private server with a sample graph opens in psql; nothing is installed, and quitting removes it:
+
+       ./try.sh
+
+2. Install into your own PostgreSQL. try.sh and install.sh find it in /usr/lib/postgresql/<N>/bin
+   or /usr/pgsql-<N>/bin by themselves (or give --pg-bin DIR). install.sh prints what to add:
+
+       sudo ./install.sh
+       # then: shared_preload_libraries = 'creek' in postgresql.conf, restart the server
+
+3. In psql, map two tables (a node table keyed by id, a relationship table src -> dst) and ask:
+
+       CREATE EXTENSION creek;
+       SELECT creek.create_graph('g');
+       SELECT creek.add_node_table('g', 'Person', 'person', 'id');
+       SELECT creek.add_rel_table('g', 'KNOWS', 'knows', 'src', 'dst', 'Person', 'Person');
+       SELECT creek.refresh('g');
+       SELECT * FROM creek.cypher('g', \$\$ MATCH (a:Person)-[:KNOWS*1..2]->(b) WHERE a.id = 42 RETURN count(DISTINCT b) AS n \$\$);
+
+Problems, questions: https://github.com/graphuofm/CreekDB/issues
+(docs/install.md has a troubleshooting list:
+https://github.com/graphuofm/CreekDB/blob/main/docs/install.md#troubleshooting)
+
+## Also in here
+
+    ./try.sh < cookbook.sql                 # one statement for each kind of question creek answers
+    CREEK_GPU_MB=2048 ./try.sh              # let the creek worker use 2 GiB of GPU memory (default 1 GiB)
+    bin/creekdb                             # the shell: an in-memory graph database (no line editing)
+    sudo ./install.sh --uninstall           # remove creek from the server again
+
+This build has machine code for $ARCH. Vector indexes are exact at every size here: CAGRA, the
+approximate index for large tables, needs cuVS (the conda tarball). Details:
 https://github.com/graphuofm/CreekDB/blob/main/docs/install.md
 README
 else

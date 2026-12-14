@@ -111,19 +111,53 @@ find_graph(const char *name)
 	return NULL;
 }
 
+static bool looks_like_out_of_memory(const char *message);
+
+/*
+ * An engine error that says memory ran out, with what a PostgreSQL user can do about it. The engine
+ * names its own settings ("Raise gpuMemoryLimit or hostMemoryLimit, ..."); that sentence is replaced
+ * by creek's (creek.gpu_memory_mb, creek.host_memory_mb). Raising them helps only when creek's limit
+ * was what ran out, so when pinned host memory failed, or the message does not say the limit was
+ * reached (other processes may fill the GPU), it says so. Other messages pass unchanged.
+ */
+static const char *
+with_memory_hint(const char *message)
+{
+	static const char engine_advice[] =
+		"Raise gpuMemoryLimit or hostMemoryLimit, or make the query's intermediate results smaller.";
+	const char *at;
+
+	if (!looks_like_out_of_memory(message))
+		return message;
+	if (strstr(message, "cannot pin more host memory"))
+		return psprintf("%s (creek: what did not fit into creek.gpu_memory_mb = %d MiB of GPU memory goes to "
+						"pinned host memory, and the system refused more: free host memory, or map smaller tables)",
+						message, creek_gpu_memory_mb);
+	at = strstr(message, engine_advice);
+	if (at)
+		return psprintf("%.*screek's limits are creek.gpu_memory_mb = %d MiB of GPU memory and creek.host_memory_mb "
+						"= %d MiB of host memory: if the GPU has that much more free (nvidia-smi), raise them in "
+						"postgresql.conf and restart the server; or make the query's intermediate results smaller.%s",
+						(int) (at - message), message, creek_gpu_memory_mb, creek_host_memory_mb,
+						at + sizeof(engine_advice) - 1);
+	return psprintf("%s (creek: if creek.gpu_memory_mb = %d MiB was reached, raise it in postgresql.conf and "
+					"restart the server; if other processes fill the GPU, nvidia-smi lists them)",
+					message, creek_gpu_memory_mb);
+}
+
 static void
 engine_failed(const char *what, char *message)
 {
 	if (creek_engine_error_is_fatal(message))
 		exit_after_reply = true;
 	ereport(ERROR, (errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-					errmsg("%s", message), errcontext("%s", what)));
+					errmsg("%s", with_memory_hint(message)), errcontext("%s", what)));
 }
 
 /*
  * The text a caller of creek.cypher reads for an engine error. The engine's restricted mode names
  * itself ("Restricted connection: ..."), which means nothing to a PostgreSQL user: say that
- * creek.cypher is read-only. Every other message passes unchanged.
+ * creek.cypher is read-only. An out-of-memory message gets with_memory_hint; others pass unchanged.
  */
 static char *
 cypher_error_text(const char *message)
@@ -135,7 +169,7 @@ cypher_error_text(const char *message)
 	size_t		len;
 
 	if (!at)
-		return pstrdup(message);
+		return pstrdup(with_memory_hint(message));
 	rest = pstrdup(at + sizeof(marker) - 1);
 	len = strlen(rest);
 	if (len >= sizeof(tail) - 1 && strcmp(rest + len - (sizeof(tail) - 1), tail) == 0)

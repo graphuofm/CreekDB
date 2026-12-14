@@ -18,29 +18,52 @@ CreekDB has two parts:
 - **the engine** (`libcreekdb`), which also works on its own as an embedded graph database: Cypher,
   temporal graphs, vector search and graph algorithms, from a shell, C++, C or Python.
 
-Version 0.1.0, not yet released: there are no packages, so you build it from source.
+Version 0.1.0. The prebuilt download below needs only the NVIDIA driver and your own PostgreSQL.
 
 ## Try it
 
-You need Linux on x86-64, an NVIDIA GPU of architecture sm_70 (Volta) or newer with a CUDA 12 driver,
-and conda ([miniforge](https://github.com/conda-forge/miniforge)). V100, T4, A10, A100, L4 and H100
-all qualify; [`docs/platforms.md`](docs/platforms.md) has the details.
+You need Linux on x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and newer), an
+NVIDIA GPU of architecture sm_70 (Volta) or newer with the NVIDIA driver 525 or newer, and PostgreSQL
+14 to 18 (`sudo apt install postgresql` on Debian and Ubuntu). V100, T4, A10, A100, L4, H100 and
+newer all qualify; [`docs/platforms.md`](docs/platforms.md) has the details. No conda, no CUDA toolkit.
+
+```bash
+curl -LO https://github.com/graphuofm/CreekDB/releases/download/v0.1.0/creek-0.1.0-linux-x86_64-static.tar.gz
+tar -xzf creek-0.1.0-linux-x86_64-static.tar.gz      # about 520 MB to download, 860 MB unpacked
+cd creek-0.1.0-linux-x86_64-static
+./try.sh
+```
+
+`./try.sh` starts a private PostgreSQL server with creek loaded and a small sample graph, prints a
+few queries to paste, and opens `psql`. Nothing is installed. When you quit, the server stops and
+its files are removed. It finds PostgreSQL by itself: on PATH, or the newest in
+`/usr/lib/postgresql/<N>/bin` (Debian, Ubuntu) or `/usr/pgsql-<N>/bin` (PGDG); `PGBIN=<bin directory>`
+picks another.
+
+To use it on your own server:
+
+```bash
+sudo ./install.sh          # finds the server (the one running, if there are several), copies creek in
+```
+
+then add `shared_preload_libraries = 'creek'` to its `postgresql.conf` and restart it. `install.sh`
+prints these lines. [`docs/install.md`](docs/install.md) has the details, the other downloads, and a
+[troubleshooting list](docs/install.md#troubleshooting). Problems and questions:
+[GitHub issues](https://github.com/graphuofm/CreekDB/issues).
+
+### Build from source
+
+You need conda ([miniforge](https://github.com/conda-forge/miniforge)) besides the GPU and driver.
 
 ```bash
 conda env create -f conda/environment.yml            # compilers, CUDA and RAPIDS, as environment "creekdb"
 conda create -n creekdb-pg -c conda-forge postgresql=18   # PostgreSQL 18
 CUDA_ARCH=release scripts/build.sh creek             # the extension and the engine
-
 pg/try.sh
 ```
 
-`pg/try.sh` starts a private PostgreSQL server with creek loaded and a small sample graph, prints a
-few queries to paste, and opens `psql`. Nothing is installed. When you quit, the server stops and
-its files are removed.
-
-## Use it on your tables
-
-Add three lines to `postgresql.conf`, with the path of your checkout, and restart the server:
+To load that build into a PostgreSQL 18 server, add to its `postgresql.conf`, with the path of your
+checkout, and restart it:
 
 ```
 shared_preload_libraries = 'creek'
@@ -48,13 +71,13 @@ dynamic_library_path = '/path/to/CreekDB/build/release/pg/lib:$libdir'
 extension_control_path = '/path/to/CreekDB/build/release/pg/share:$system'
 ```
 
-That is for PostgreSQL 18, which the build targets by default. For 14 to 17, point the build at that
-server (`cmake -B build/release -DCREEKDB_PG_CONFIG=<its pg_config>`, then `scripts/build.sh creek`),
-leave out `extension_control_path` (new in 18) and copy `build/release/pg/share/extension/creek.*` into
-the server's `$(pg_config --sharedir)/extension`.
-The prebuilt release installs into any of them with `install.sh` ([`docs/install.md`](docs/install.md)).
+For 14 to 17, point the build at that server (`cmake -B build/release -DCREEKDB_PG_CONFIG=<its pg_config>`,
+then `scripts/build.sh creek`), leave out `extension_control_path` (new in 18) and copy
+`build/release/pg/share/extension/creek.*` into the server's `$(pg_config --sharedir)/extension`.
 
-Then, in the database named by `creek.database` (default `postgres`):
+## Use it on your tables
+
+With creek installed and preloaded (above), in the database named by `creek.database` (default `postgres`):
 
 ```sql
 CREATE EXTENSION creek;
